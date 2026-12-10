@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign in | Biftu Pharmacy Management System</title>
+  <meta name="description" content="Biftu Pharmacy Management System - Jimma, Ethiopia">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="auth-page">
+  <main class="auth-shell">
+    <section class="auth-brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M12 3v18M3 12h18"/>
+          <rect x="2" y="2" width="20" height="20" rx="6"/>
+        </svg>
+      </div>
+      <h1>Biftu Pharmacy</h1>
+      <p class="brand-sub">Management System</p>
+      <p class="brand-text">
+        A complete record of your stock, sales, suppliers and reports.
+        Built for the daily work of Biftu Pharmacy in Jimma, Ethiopia.
+      </p>
+      <ul class="brand-points">
+        <li>Live stock and expiry tracking</li>
+        <li>Fast point-of-sale with invoices</li>
+        <li>Daily, monthly and profit reports</li>
+      </ul>
+      <p class="brand-credit">Developed by Eyob Assefa</p>
+    </section>
+
+    <section class="auth-card">
+      <h2>Sign in</h2>
+      <p class="muted">Use the account that the administrator gave you.</p>
+
+      <form id="login-form" novalidate autocomplete="on">
+        <div class="field">
+          <label for="username">Username</label>
+          <input id="username" name="username" type="text" autocomplete="username" required maxlength="60" placeholder="e.g. admin">
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <div class="password-wrap">
+            <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="100" placeholder="Enter your password">
+            <button type="button" class="ghost-btn small" id="toggle-password" aria-label="Show password">Show</button>
+          </div>
+        </div>
+        <div class="form-error" id="login-error" role="alert" hidden></div>
+        <button type="submit" class="btn primary block" id="login-btn">Sign in</button>
+      </form>
+
+      <p class="auth-foot">Biftu Pharmacy Management System &middot; Jimma, Ethiopia</p>
+    </section>
+  </main>
+  <script src="/js/login.js"></script>
+</body>
+</html>

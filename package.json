@@ -1,0 +1,11 @@
+{
+  "name": "biftu-pharmacy-management-system",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Biftu Pharmacy Management System - Jimma, Ethiopia",
+  "author": "Eyob Assefa",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "node backend/server.js"
+  }
+}

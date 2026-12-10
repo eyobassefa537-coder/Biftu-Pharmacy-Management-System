@@ -1,0 +1,101 @@
+-- Biftu Pharmacy Management System
+-- MySQL schema
+-- Author: Eyob Assefa
+
+CREATE TABLE IF NOT EXISTS users (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  full_name VARCHAR(120) NOT NULL,
+  username VARCHAR(60) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  role ENUM('admin', 'pharmacist') NOT NULL DEFAULT 'pharmacist',
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  last_login_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE = InnoDB;
+
+CREATE TABLE IF NOT EXISTS suppliers (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(150) NOT NULL,
+  contact_person VARCHAR(120) NULL,
+  phone VARCHAR(40) NULL,
+  email VARCHAR(120) NULL,
+  address VARCHAR(255) NULL,
+  notes VARCHAR(500) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_suppliers_name (name)
+) ENGINE = InnoDB;
+
+CREATE TABLE IF NOT EXISTS medicines (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(150) NOT NULL,
+  generic_name VARCHAR(150) NULL,
+  category VARCHAR(80) NULL,
+  manufacturer VARCHAR(150) NULL,
+  unit VARCHAR(30) NOT NULL DEFAULT 'Tablet',
+  barcode VARCHAR(60) NULL,
+  price DECIMAL(12, 2) NOT NULL DEFAULT 0,
+  cost_price DECIMAL(12, 2) NOT NULL DEFAULT 0,
+  quantity INT NOT NULL DEFAULT 0,
+  reorder_level INT NOT NULL DEFAULT 10,
+  expiry_date DATE NULL,
+  supplier_id INT UNSIGNED NULL,
+  description VARCHAR(500) NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_medicines_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers (id) ON DELETE SET NULL,
+  INDEX idx_medicines_name (name),
+  INDEX idx_medicines_category (category),
+  INDEX idx_medicines_expiry (expiry_date),
+  INDEX idx_medicines_barcode (barcode)
+) ENGINE = InnoDB;
+
+CREATE TABLE IF NOT EXISTS sales (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  invoice_no VARCHAR(40) NOT NULL UNIQUE,
+  user_id INT UNSIGNED NULL,
+  customer_name VARCHAR(150) NULL,
+  customer_phone VARCHAR(40) NULL,
+  subtotal DECIMAL(12, 2) NOT NULL DEFAULT 0,
+  discount DECIMAL(12, 2) NOT NULL DEFAULT 0,
+  total DECIMAL(12, 2) NOT NULL DEFAULT 0,
+  payment_method ENUM('cash', 'telebirr', 'cbe_birr', 'card', 'credit') NOT NULL DEFAULT 'cash',
+  amount_paid DECIMAL(12, 2) NOT NULL DEFAULT 0,
+  change_amount DECIMAL(12, 2) NOT NULL DEFAULT 0,
+  note VARCHAR(500) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_sales_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL,
+  INDEX idx_sales_created (created_at),
+  INDEX idx_sales_invoice (invoice_no)
+) ENGINE = InnoDB;
+
+CREATE TABLE IF NOT EXISTS sale_items (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  sale_id INT UNSIGNED NOT NULL,
+  medicine_id INT UNSIGNED NULL,
+  medicine_name VARCHAR(150) NOT NULL,
+  unit VARCHAR(30) NOT NULL DEFAULT 'Tablet',
+  unit_price DECIMAL(12, 2) NOT NULL,
+  cost_price DECIMAL(12, 2) NOT NULL DEFAULT 0,
+  quantity INT NOT NULL,
+  subtotal DECIMAL(12, 2) NOT NULL,
+  CONSTRAINT fk_sale_items_sale FOREIGN KEY (sale_id) REFERENCES sales (id) ON DELETE CASCADE,
+  CONSTRAINT fk_sale_items_medicine FOREIGN KEY (medicine_id) REFERENCES medicines (id) ON DELETE SET NULL,
+  INDEX idx_sale_items_sale (sale_id),
+  INDEX idx_sale_items_medicine (medicine_id)
+) ENGINE = InnoDB;
+
+CREATE TABLE IF NOT EXISTS stock_movements (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  medicine_id INT UNSIGNED NOT NULL,
+  type ENUM('in', 'out', 'adjustment', 'sale') NOT NULL,
+  quantity INT NOT NULL,
+  reason VARCHAR(255) NULL,
+  user_id INT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_stock_medicine FOREIGN KEY (medicine_id) REFERENCES medicines (id) ON DELETE CASCADE,
+  CONSTRAINT fk_stock_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL,
+  INDEX idx_stock_created (created_at),
+  INDEX idx_stock_medicine (medicine_id)
+) ENGINE = InnoDB;

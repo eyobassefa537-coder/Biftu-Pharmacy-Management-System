@@ -9,6 +9,8 @@ function tableSchema(tableName) {
     clearExpired: true,
     checkExpirationInterval: 15 * 60 * 1000,
     expiration: EIGHT_HOURS,
+    // Both stores share the app pool. A store must never end that pool.
+    endConnectionOnClose: false,
     schema: {
       tableName,
       columnNames: { session_id: 'session_id', expires: 'expires', data: 'data' },

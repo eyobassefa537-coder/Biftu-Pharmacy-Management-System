@@ -57,6 +57,26 @@ window.BIFTU_TEXT = {
   'side.footerLine1': 'Biftu Pharmacy \u00b7 Jimma',
   'side.footerLine2': 'Version 1.0 \u00b7 Eyob Assefa',
 
+  /* Change-password page */
+  'password.pageTitle': 'Change password | Biftu Pharmacy Management System',
+  'password.title': 'Change password',
+  'password.hint': 'Enter your current password and a new password.',
+  'password.intro':
+    'Keep your account safe. Use a password that other people cannot guess.',
+  'password.current': 'Current password',
+  'password.new': 'New password',
+  'password.confirm': 'Confirm new password',
+  'password.rule': 'At least 8 characters.',
+  'password.submit': 'Save new password',
+  'password.saving': 'Saving...',
+  'password.back': 'Back to dashboard',
+  'password.mustChange': 'You must change your password before you continue.',
+  'password.missing': 'Fill in all three fields.',
+  'password.short': 'The new password must have at least 8 characters.',
+  'password.mismatch': 'The two new passwords do not match.',
+  'password.success': 'Password changed.',
+  'password.failed': 'Could not change the password. Try again.',
+
   /* 404 page */
   'notfound.pageTitle': 'Page not found | Biftu Pharmacy',
   'notfound.code': '404',

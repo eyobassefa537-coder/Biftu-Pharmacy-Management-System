@@ -67,6 +67,27 @@ test('an expired session is refused', async () => {
   assert.equal(res.status, 401);
 });
 
+test('protected pages redirect to sign in without a session', async () => {
+  const client = ctx.client();
+
+  for (const path of ['/dashboard.html', '/password.html', '/dashboard', '/password']) {
+    const res = await client.get(path);
+    assert.equal(res.status, 302, `${path} must redirect`);
+    assert.equal(res.headers.get('location'), '/');
+  }
+});
+
+test('signed-in staff can open the protected pages', async () => {
+  await db.createStaff({ username: 'amina' });
+  const client = ctx.client();
+  await client.post('/api/auth/login', { username: 'amina', password: 'Secret#1234' });
+
+  for (const path of ['/dashboard.html', '/password.html']) {
+    const res = await client.get(path);
+    assert.equal(res.status, 200, `${path} must open`);
+  }
+});
+
 test('the cookies are HttpOnly and SameSite=Lax', async () => {
   await db.createStaff({ username: 'amina' });
   const client = ctx.client();

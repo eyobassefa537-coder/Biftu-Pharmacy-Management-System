@@ -35,8 +35,8 @@ test('registration creates a customer and no staff account', async () => {
   assert.equal(res.body.customer.phone, '+251912345678');
   assert.equal(res.body.customer.role, undefined);
 
-  assert.equal(await db.query('SELECT COUNT(*) AS c FROM customers')[0].c, 1);
-  assert.equal(await db.query('SELECT COUNT(*) AS c FROM users')[0].c, 0);
+  assert.equal((await db.query('SELECT COUNT(*) AS c FROM customers'))[0].c, 1);
+  assert.equal((await db.query('SELECT COUNT(*) AS c FROM users'))[0].c, 0);
 });
 
 test('the same phone cannot register twice', async () => {
@@ -125,7 +125,8 @@ test('staff and customer logins are separate', async () => {
     phone: 'amina',
     password: 'Secret#1234',
   });
-  assert.equal(onCustomer.status, 401);
+  // "amina" is not a valid phone number, so the customer route refuses it.
+  assert.equal(onCustomer.status, 422);
 
   const onStaff = await ctx.client().post('/api/auth/login', {
     username: '+251911111111',

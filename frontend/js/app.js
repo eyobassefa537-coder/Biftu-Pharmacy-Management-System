@@ -27,6 +27,10 @@
     .then(function (body) {
       if (!body || !body.user) return;
       var user = body.user;
+      if (user.must_change_password) {
+        window.location.replace('/password.html');
+        return;
+      }
       var name = user.full_name || user.username;
       document.getElementById('user-name').textContent = name;
       document.getElementById('user-role').textContent = user.role;

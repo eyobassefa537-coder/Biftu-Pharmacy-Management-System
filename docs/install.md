@@ -103,14 +103,13 @@ Expected end:
 
 ```
 ---- TEST RESULT ----
-Tests run: 47
-Pass:      47
+Tests run: 43
+Pass:      43
 Fail:      0
 ---------------------
 
 All steps passed.
 ```
-
 The number of tests grows as the project grows. What matters is `Fail: 0` and
 `All steps passed.`
 
@@ -130,13 +129,37 @@ Why these rights:
 | Message | Cause | Fix |
 | --- | --- | --- |
 | `The mysql client was not found` | `mysql` is not in `PATH` | set `MYSQL_BIN` to the full path, for example `/c/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe` |
-| `ERROR 1045 (28000)` then `The SQL step failed` | wrong root password, or no root rights | use the correct root password; ask the computer owner |
-| `The app user cannot connect` | `.env` and MySQL disagree | set `DB_PASSWORD` in `.env`, then run the script again |
 | `Test run did not finish` | the test run crashed | read the log path in the message |
 | `Fail:` is not `0` | real test failures | read the failing test names and the log |
 
+For a wrong root password or a connection error, see section 9.
+
 Run the script again after a fix. It is safe to repeat: it does not delete data,
 and the seed does nothing when the owner exists.
+
+### If you do not have the MySQL root password
+
+Use the separate development database. It runs its own MySQL server with a
+data folder in `.localdb/`. It does not touch the MySQL service of this
+computer or its records.
+
+```bash
+cd "/c/Users/hp/Desktop/Biftu pharmacy system"
+bash scripts/dev-db.sh start
+```
+
+The script creates the two databases, the app user, the migrations and the
+owner account, and it leaves the server running on the port in
+`backend/.env`. The root password of this server is random and stays in
+`.localdb/root.cnf`, which is not in Git.
+
+| Command | Use |
+| --- | --- |
+| `bash scripts/dev-db.sh start` | start the server and prepare the databases |
+| `bash scripts/dev-db.sh stop` | stop the server |
+| `bash scripts/dev-db.sh status` | show if the server answers |
+
+Set `DB_PORT` in `backend/.env` to the port of this server (default `3307`).
 
 ## 5. Check that the app user can connect
 
@@ -235,7 +258,7 @@ later phases, so the dashboard shows its shell only.
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| `ERROR 1045` when you run `mysql -u root -p` | wrong root password | use the correct root password; ask the computer owner |
+| `ERROR 1045` when you run `mysql -u root -p` | wrong root password, or the account has no admin rights | use the correct root password; ask the computer owner |
 | `Access denied for user 'biftu_app'@'localhost'` | wrong `DB_PASSWORD` in `.env`, or the user was not created | run `bash scripts/setup-all.sh` again (section 4) |
 | `ECONNREFUSED 127.0.0.1:3306` | MySQL is not running | start the MySQL service |
 | `Unknown database 'biftu_pharmacy'` | the databases were not created | run `bash scripts/setup-all.sh` (section 4) |

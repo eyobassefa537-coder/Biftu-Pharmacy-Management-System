@@ -54,7 +54,7 @@ test('an inactive account cannot sign in and creates no session', async () => {
 
   assert.equal(res.status, 401);
   assert.equal(client.cookies.get('biftu.sid'), undefined);
-  assert.equal(await db.query('SELECT COUNT(*) AS c FROM sessions')[0].c, 0);
+  assert.equal((await db.query('SELECT COUNT(*) AS c FROM sessions'))[0].c, 0);
   assert.equal(staff.username, 'closed');
 });
 
@@ -143,7 +143,7 @@ test('logout destroys the session row and clears the cookie', async () => {
   const client = ctx.client();
   await client.post('/api/auth/login', { username: 'amina', password: 'Secret#1234' });
 
-  assert.equal(await db.query('SELECT COUNT(*) AS c FROM sessions')[0].c, 1);
+  assert.equal((await db.query('SELECT COUNT(*) AS c FROM sessions'))[0].c, 1);
 
   const out = await client.post('/api/auth/logout');
   assert.equal(out.status, 204);

@@ -18,12 +18,14 @@ biftu-pharmacy-management-system/
 ├── frontend/                  # Client side (pages, CSS, JS, images)
 │   ├── index.html             # Sign-in page
 │   ├── dashboard.html         # Staff dashboard shell
+│   ├── password.html          # Change-password page
 │   ├── 404.html               # Page not found
 │   ├── css/style.css          # All styles
 │   ├── js/
 │   │   ├── content.js         # All page text in one place
 │   │   ├── text.js            # Applies the text from content.js
 │   │   ├── login.js           # Sign-in form
+│   │   ├── password.js        # Change-password form
 │   │   └── app.js             # Dashboard script (shell)
 │   ├── pages/                 # Extra pages
 │   ├── assets/images/         # Images and icons
@@ -42,7 +44,8 @@ biftu-pharmacy-management-system/
 │   │   └── legacy/            # Old schema files, not used
 │   └── legacy/                # Old prototype routes, not mounted
 ├── scripts/
-│   └── setup-all.sh           # One step database setup and test run
+│   ├── setup-all.sh           # One step database setup and test run
+│   └── dev-db.sh              # Separate local development database
 ├── tests/                     # Test files
 ├── docs/                      # Project documentation
 ├── package.json
@@ -60,6 +63,7 @@ All visible page text is in `frontend/js/content.js`. Change the text there.
 2. Copy `backend/.env.example` to `backend/.env` and set the values.
 3. Run `npm install` in `backend/`.
 4. Run `bash scripts/setup-all.sh` from the project root. It creates the databases and the app user as root, applies the migrations, creates the first owner account and runs the tests. See `docs/install.md` section 4.
+   If you do not have the MySQL root password, run `bash scripts/dev-db.sh start` instead. It starts a separate development database in `.localdb/` on port `3307` and leaves the MySQL service alone.
 5. Run `npm start` in `backend/`.
 
 Database details are in `docs/database.md`.

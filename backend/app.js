@@ -29,9 +29,10 @@ const DATABASE_ERRORS = new Set([
  *   6. sessions (customer, then staff)
  *   7. API routes
  *   8. API 404
- *   9. static pages
- *  10. page 404
- *  11. error handler (last)
+ *   9. protected pages
+ *  10. static pages
+ *  11. page 404
+ *  12. error handler (last)
  */
 function createApp() {
   const app = express();
@@ -105,7 +106,18 @@ function createApp() {
     res.status(404).json({ message: 'The requested endpoint does not exist.' });
   });
 
-  /* 9. Static frontend files */
+  /* 9. Protected pages. The API checks the session again on every call. */
+  function requireStaffPage(req, res, next) {
+    if (req.session && req.session.staff) return next();
+    return res.redirect('/');
+  }
+  app.get(
+    ['/dashboard', '/dashboard.html', '/password', '/password.html'],
+    sessions.staffSession,
+    requireStaffPage
+  );
+
+  /* 10. Static frontend files */
   const frontendDir = path.join(__dirname, '..', 'frontend');
   app.use(express.static(frontendDir, { extensions: ['html'] }));
 
@@ -113,12 +125,12 @@ function createApp() {
     res.sendFile(path.join(frontendDir, 'index.html'));
   });
 
-  /* 10. Page not found */
+  /* 11. Page not found */
   app.use((req, res) => {
     res.status(404).sendFile(path.join(frontendDir, '404.html'));
   });
 
-  /* 11. Error handler. It must stay last. */
+  /* 12. Error handler. It must stay last. */
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {
     if (err instanceof ApiError) {
@@ -137,6 +149,9 @@ function createApp() {
     console.error(err);
     return res.status(500).json({ message: 'Something went wrong on the server. Try again.' });
   });
+
+  /* The server and the tests close the session timers through this handle. */
+  app.locals.sessionStores = { staff: sessions.staffStore, customer: sessions.customerStore };
 
   return app;
 }

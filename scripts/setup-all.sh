@@ -81,7 +81,7 @@ SQL_PASS="${DB_PASSWORD//\\/\\\\}"
 SQL_PASS="${SQL_PASS//\'/\'\'}"
 
 step "Creating the databases, the app user and the grants"
-if ! MYSQL_PWD="$ROOT_PASS" "$MYSQL" -u "$ROOT_USER" <<SQL
+if ! MYSQL_PWD="$ROOT_PASS" "$MYSQL" -u "$ROOT_USER" -h "$DB_HOST" -P "$DB_PORT" <<SQL
 CREATE DATABASE IF NOT EXISTS \`$DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE DATABASE IF NOT EXISTS \`$TEST_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER IF NOT EXISTS '$DB_USER'@'localhost' IDENTIFIED BY '$SQL_PASS';
@@ -113,7 +113,7 @@ npm run --silent db:seed
 step "Running the full test suite"
 say "This takes a few minutes. Log: $TEST_LOG"
 set +e
-node --test --test-reporter=tap ../tests/ >"$TEST_LOG" 2>&1
+node --test --test-concurrency=1 --test-reporter=tap ../tests/ >"$TEST_LOG" 2>&1
 TEST_STATUS=$?
 set -e
 

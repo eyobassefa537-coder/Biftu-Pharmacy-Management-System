@@ -69,11 +69,18 @@ async function start() {
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
 
+  async function close() {
+    await Promise.all(
+      Object.values(app.locals.sessionStores || {}).map((store) => store.close())
+    );
+    await new Promise((resolve) => server.close(resolve));
+  }
+
   return {
     server,
     baseUrl,
     client: () => makeClient(baseUrl),
-    close: () => new Promise((resolve) => server.close(resolve)),
+    close,
   };
 }
 

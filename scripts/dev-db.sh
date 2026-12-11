@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+#
+# Local development database for Biftu Pharmacy.
+#
+# It runs its own MySQL server with a data folder in .localdb/.
+# The MySQL service of this computer and its records are not touched.
+# The server listens on 127.0.0.1 only, on the port in backend/.env
+# (default 3307).
+#
+# Usage:
+#   bash scripts/dev-db.sh start    start the server and prepare the databases
+#   bash scripts/dev-db.sh stop     stop the server
+#   bash scripts/dev-db.sh status   show if the server answers
+#
+# The root password of this development server is random. It is kept in
+# .localdb/root.cnf, which is not in Git. The app uses the values in
+# backend/.env.
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+LOCAL="$ROOT/.localdb"
+DATA="$LOCAL/data"
+CNF="$LOCAL/root.cnf"
+LOG="$LOCAL/mysqld.log"
+PIDFILE="$LOCAL/mysqld.pid"
+BACKEND="$ROOT/backend"
+ENV_FILE="$BACKEND/.env"
+
+die() { printf 'STOP: %s\n' "$*" >&2; exit 1; }
+say() { printf '%s\n' "$*"; }
+
+find_bin() {
+  local name="$1" fallback="$2" found
+  found="$(command -v "$name" 2>/dev/null || true)"
+  [ -n "$found" ] || found="$fallback"
+  [ -x "$found" ] || die "The MySQL program $name was not found. Set ${name^^}_BIN to its full path."
+  printf '%s' "$found"
+}
+
+MYSQLD="$(find_bin mysqld "/c/Program Files/MySQL/MySQL Server 8.0/bin/mysqld.exe")"
+MYSQL="$(find_bin mysql "/c/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe")"
+MYSQLADMIN="$(find_bin mysqladmin "/c/Program Files/MySQL/MySQL Server 8.0/bin/mysqladmin.exe")"
+BASEDIR="$(cd "$(dirname "$MYSQLD")/.." && pwd)"
+
+win_path() { cygpath -m "$1" 2>/dev/null || printf '%s' "$1"; }
+MYSQLD_BASEDIR="$(win_path "$BASEDIR")"
+MYSQLD_DATADIR="$(win_path "$DATA")"
+
+env_val() {
+  grep -m1 "^$1=" "$ENV_FILE" 2>/dev/null | cut -d= -f2- | tr -d '\r' || true
+}
+
+[ -f "$ENV_FILE" ] || die "backend/.env is missing. Copy backend/.env.example and fill it first."
+
+DB_USER="$(env_val DB_USER)"; DB_USER="${DB_USER:-biftu_app}"
+DB_PASSWORD="$(env_val DB_PASSWORD)"
+DB_NAME="$(env_val DB_NAME)"; DB_NAME="${DB_NAME:-biftu_pharmacy}"
+DB_HOST="$(env_val DB_HOST)"; DB_HOST="${DB_HOST:-127.0.0.1}"
+DB_PORT="$(env_val DB_PORT)"; DB_PORT="${DB_PORT:-3307}"
+TEST_DB_NAME="$(env_val TEST_DB_NAME)"; TEST_DB_NAME="${TEST_DB_NAME:-biftu_pharmacy_test}"
+PORT="${DEV_DB_PORT:-$DB_PORT}"
+
+[ -n "$DB_PASSWORD" ] || die "DB_PASSWORD in backend/.env is empty."
+[ "$DB_HOST" = "127.0.0.1" ] || [ "$DB_HOST" = "localhost" ] || die "This development database serves 127.0.0.1 only."
+
+wait_for_server() {
+  local i
+  for i in $(seq 1 40); do
+    if "$MYSQLADMIN" --defaults-extra-file="$CNF" ping >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+server_running() {
+  [ -f "$CNF" ] && "$MYSQLADMIN" --defaults-extra-file="$CNF" ping >/dev/null 2>&1
+}
+
+init_data_dir() {
+  if [ -d "$DATA/mysql" ]; then return 0; fi
+  say "Creating the development database in .localdb/ ..."
+  mkdir -p "$DATA"
+  "$MYSQLD" --no-defaults --initialize-insecure \
+    --basedir="$MYSQLD_BASEDIR" --datadir="$MYSQLD_DATADIR" --console >>"$LOG" 2>&1
+
+  # Start once without a password, set a random root password, store it locally.
+  nohup "$MYSQLD" --no-defaults --basedir="$MYSQLD_BASEDIR" --datadir="$MYSQLD_DATADIR" \
+    --port="$PORT" --bind-address=127.0.0.1 --mysqlx=0 \
+    --log-error="$LOG" --pid-file="$PIDFILE" >/dev/null 2>&1 &
+  local i
+  for i in $(seq 1 40); do
+    if "$MYSQLADMIN" --no-defaults -h 127.0.0.1 -P "$PORT" -u root ping >/dev/null 2>&1; then break; fi
+    sleep 1
+  done
+
+  local root_pass
+  root_pass="$(node -e "console.log(require('crypto').randomBytes(24).toString('hex'))")"
+  "$MYSQL" --no-defaults -h 127.0.0.1 -P "$PORT" -u root \
+    -e "ALTER USER 'root'@'localhost' IDENTIFIED BY '$root_pass';"
+
+  {
+    printf '[client]\n'
+    printf 'user=root\n'
+    printf 'password=%s\n' "$root_pass"
+    printf 'host=127.0.0.1\n'
+    printf 'port=%s\n' "$PORT"
+  } > "$CNF"
+  chmod 600 "$CNF"
+  say "Root password for the development database saved in .localdb/root.cnf (not in Git)."
+}
+
+prepare_databases() {
+  local sql_pass
+  sql_pass="${DB_PASSWORD//\\/\\\\}"
+  sql_pass="${sql_pass//\'/\'\'}"
+  "$MYSQL" --defaults-extra-file="$CNF" <<SQL
+CREATE DATABASE IF NOT EXISTS \`$DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE IF NOT EXISTS \`$TEST_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS '$DB_USER'@'localhost' IDENTIFIED BY '$sql_pass';
+ALTER USER '$DB_USER'@'localhost' IDENTIFIED BY '$sql_pass';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES, DROP, CREATE TEMPORARY TABLES
+  ON \`$DB_NAME\`.* TO '$DB_USER'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES, DROP, CREATE TEMPORARY TABLES
+  ON \`$TEST_DB_NAME\`.* TO '$DB_USER'@'localhost';
+SQL
+}
+
+run_migrations() {
+  command -v npm >/dev/null 2>&1 || die "npm is not in PATH. Install Node.js first."
+  ( cd "$BACKEND" && npm run --silent db:migrate && npm run --silent db:seed )
+}
+
+start() {
+  init_data_dir
+  if server_running; then
+    say "The development database is already running on port $PORT."
+  else
+    say "Starting the development database on 127.0.0.1:$PORT ..."
+    nohup "$MYSQLD" --no-defaults --basedir="$MYSQLD_BASEDIR" --datadir="$MYSQLD_DATADIR" \
+      --port="$PORT" --bind-address=127.0.0.1 --mysqlx=0 \
+      --log-error="$LOG" --pid-file="$PIDFILE" >/dev/null 2>&1 &
+    wait_for_server || die "The development database did not start. Read .localdb/mysqld.log."
+  fi
+  prepare_databases
+  run_migrations
+  say "Development database ready on 127.0.0.1:$PORT (databases $DB_NAME and $TEST_DB_NAME)."
+}
+
+stop() {
+  if server_running; then
+    "$MYSQLADMIN" --defaults-extra-file="$CNF" shutdown
+    say "Development database stopped."
+  else
+    say "The development database is not running."
+  fi
+}
+
+status() {
+  if server_running; then
+    "$MYSQLADMIN" --defaults-extra-file="$CNF" status
+  else
+    say "The development database is not running."
+  fi
+}
+
+case "${1:-}" in
+  start) start ;;
+  stop) stop ;;
+  status) status ;;
+  *) die "Use: bash scripts/dev-db.sh start|stop|status" ;;
+esac

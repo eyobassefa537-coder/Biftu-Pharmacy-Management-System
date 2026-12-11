@@ -103,8 +103,8 @@ Expected end:
 
 ```
 ---- TEST RESULT ----
-Tests run: 43
-Pass:      43
+Tests run: 46
+Pass:      46
 Fail:      0
 ---------------------
 
@@ -156,6 +156,7 @@ owner account, and it leaves the server running on the port in
 | Command | Use |
 | --- | --- |
 | `bash scripts/dev-db.sh start` | start the server and prepare the databases |
+| `bash scripts/dev-db.sh ensure` | start it only when it is down, then check the app login |
 | `bash scripts/dev-db.sh stop` | stop the server |
 | `bash scripts/dev-db.sh status` | show if the server answers |
 
@@ -236,9 +237,17 @@ The seed marks the account so it must change the password after the first sign-i
 
 ## 8. Start the server
 
+From the project root, this command starts the development database when it is
+down, checks the app connection and then starts the server:
+
 ```bash
+cd "/c/Users/hp/Desktop/Biftu pharmacy system"
 npm start
 ```
+
+In the `backend` folder, `npm start` starts only the server. It stops with a
+clear message when the database does not answer. Start the development
+database first in that case.
 
 Open `http://localhost:4000`.
 
@@ -253,6 +262,16 @@ Expected: `{"status":"ok","database":true,...}`.
 The sign-in page works with the staff account from section 7. After sign in, the
 staff dashboard opens. The business screens (inventory, sales, reports) come in
 later phases, so the dashboard shows its shell only.
+
+Remove expired and orphaned login sessions at any time:
+
+```bash
+cd backend
+npm run db:sessions:clean
+```
+
+The command keeps every valid session of an active account. It does not log out
+normal users.
 
 ## 9. Troubleshooting
 

@@ -1,4 +1,5 @@
-require('dotenv').config();
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '.env') });
 
 const { createApp } = require('./app');
 const { ping } = require('./config/db');
@@ -12,11 +13,15 @@ async function start() {
   const dbReady = await ping();
 
   if (!dbReady) {
+    const host = process.env.DB_HOST || '127.0.0.1';
+    const port = process.env.DB_PORT || 3306;
+    console.error(`The database is not reachable at ${host}:${port}. The server did not start.`);
     if (isProduction) {
-      console.error('The database is not reachable. The server will not start in production.');
-      process.exit(1);
+      console.error('Check the database server and the values in backend/.env.');
+    } else {
+      console.error('Start the development database with: bash scripts/dev-db.sh start');
     }
-    console.warn('WARNING: the database is not reachable. Sessions and sign-in will fail until it is.');
+    process.exit(1);
   }
 
   app.listen(PORT, '127.0.0.1', () => {

@@ -45,7 +45,8 @@ biftu-pharmacy-management-system/
 │   └── legacy/                # Old prototype routes, not mounted
 ├── scripts/
 │   ├── setup-all.sh           # One step database setup and test run
-│   └── dev-db.sh              # Separate local development database
+│   ├── dev-db.sh              # Separate local development database
+│   └── start-app.sh           # Start the local database, then the app
 ├── tests/                     # Test files
 ├── docs/                      # Project documentation
 ├── package.json
@@ -64,7 +65,7 @@ All visible page text is in `frontend/js/content.js`. Change the text there.
 3. Run `npm install` in `backend/`.
 4. Run `bash scripts/setup-all.sh` from the project root. It creates the databases and the app user as root, applies the migrations, creates the first owner account and runs the tests. See `docs/install.md` section 4.
    If you do not have the MySQL root password, run `bash scripts/dev-db.sh start` instead. It starts a separate development database in `.localdb/` on port `3307` and leaves the MySQL service alone.
-5. Run `npm start` in `backend/`.
+5. Run `npm start` in the project root. It starts the development database when needed, then the server. In `backend/`, use `npm start` only when the database already runs.
 
 Database details are in `docs/database.md`.
 

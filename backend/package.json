@@ -16,7 +16,8 @@
     "db:migrate": "node database/migrate.js",
     "db:status": "node database/migrate.js --status",
     "db:setup": "node database/migrate.js",
-    "db:seed": "node database/seed.js"
+    "db:seed": "node database/seed.js",
+    "db:sessions:clean": "node database/clean-sessions.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

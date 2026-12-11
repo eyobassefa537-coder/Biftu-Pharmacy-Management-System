@@ -31,10 +31,16 @@ die() { printf 'STOP: %s\n' "$*" >&2; exit 1; }
 say() { printf '%s\n' "$*"; }
 
 find_bin() {
-  local name="$1" fallback="$2" found
-  found="$(command -v "$name" 2>/dev/null || true)"
-  [ -n "$found" ] || found="$fallback"
-  [ -x "$found" ] || die "The MySQL program $name was not found. Set ${name^^}_BIN to its full path."
+  local name="$1" fallback="$2" var override found
+  var="$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')_BIN"
+  override="${!var:-}"
+  if [ -n "$override" ]; then
+    found="$override"
+  else
+    found="$(command -v "$name" 2>/dev/null || true)"
+    [ -n "$found" ] || found="$fallback"
+  fi
+  [ -x "$found" ] || die "The MySQL program $name was not found. Set $var to its full path."
   printf '%s' "$found"
 }
 
@@ -63,6 +69,8 @@ PORT="${DEV_DB_PORT:-$DB_PORT}"
 
 [ -n "$DB_PASSWORD" ] || die "DB_PASSWORD in backend/.env is empty."
 [ "$DB_HOST" = "127.0.0.1" ] || [ "$DB_HOST" = "localhost" ] || die "This development database serves 127.0.0.1 only."
+# Port 3306 belongs to the MySQL service of this computer. Never touch it.
+[ "$PORT" != "3306" ] || die "The development database must not use port 3306. Set DB_PORT=3307 in backend/.env."
 
 wait_for_server() {
   local i
@@ -158,6 +166,24 @@ stop() {
   fi
 }
 
+check_app_connection() {
+  if ! MYSQL_PWD="$DB_PASSWORD" "$MYSQL" --no-defaults -h "$DB_HOST" -P "$PORT" -u "$DB_USER" \
+    -e 'SELECT 1' >/dev/null 2>&1; then
+    die "The app user cannot connect to the development database on port $PORT. Check DB_USER and DB_PASSWORD in backend/.env."
+  fi
+}
+
+ensure() {
+  if server_running; then
+    say "The development database is running on 127.0.0.1:$PORT."
+  else
+    say "The development database is not running. Starting it ..."
+    start
+  fi
+  check_app_connection
+  say "Database connection verified for user $DB_USER."
+}
+
 status() {
   if server_running; then
     "$MYSQLADMIN" --defaults-extra-file="$CNF" status
@@ -168,7 +194,8 @@ status() {
 
 case "${1:-}" in
   start) start ;;
+  ensure) ensure ;;
   stop) stop ;;
   status) status ;;
-  *) die "Use: bash scripts/dev-db.sh start|stop|status" ;;
+  *) die "Use: bash scripts/dev-db.sh start|ensure|stop|status" ;;
 esac

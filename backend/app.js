@@ -1,0 +1,144 @@
+const path = require('path');
+const express = require('express');
+const helmet = require('helmet');
+
+const { pool, ping } = require('./config/db');
+const { buildSessions } = require('./config/sessions');
+const { sameOrigin } = require('./middleware/sameOrigin');
+const { ApiError } = require('./utils/errors');
+
+const DATABASE_ERRORS = new Set([
+  'ECONNREFUSED',
+  'ETIMEDOUT',
+  'ENOTFOUND',
+  'EHOSTUNREACH',
+  'PROTOCOL_CONNECTION_LOST',
+  'ER_ACCESS_DENIED_ERROR',
+  'ER_DBACCESS_DENIED_ERROR',
+  'ER_BAD_DB_ERROR',
+  'ER_CON_COUNT_ERROR',
+]);
+
+/*
+ * Middleware order is fixed and must stay in this order:
+ *   1. security headers
+ *   2. body parsers
+ *   3. health check (public, no session)
+ *   4. API time limit
+ *   5. CSRF guard
+ *   6. sessions (customer, then staff)
+ *   7. API routes
+ *   8. API 404
+ *   9. static pages
+ *  10. page 404
+ *  11. error handler (last)
+ */
+function createApp() {
+  const app = express();
+  const isProduction = process.env.NODE_ENV === 'production';
+  const sessions = buildSessions({ pool, isProduction });
+
+  if (isProduction) app.set('trust proxy', 1);
+
+  /* 1. Security headers */
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", 'data:'],
+          fontSrc: ["'self'"],
+          connectSrc: ["'self'"],
+          formAction: ["'self'"],
+          frameAncestors: ["'none'"],
+          objectSrc: ["'none'"],
+        },
+      },
+      crossOriginEmbedderPolicy: false,
+    })
+  );
+
+  /* 2. Body parsers */
+  app.use(express.json({ limit: '200kb' }));
+  app.use(express.urlencoded({ extended: false }));
+
+  /* 3. Health check. It must not open a session. */
+  app.get('/api/health', async (req, res) => {
+    const db = await ping();
+    res
+      .status(db ? 200 : 503)
+      .json({ status: db ? 'ok' : 'database_unavailable', database: db, time: new Date().toISOString() });
+  });
+
+  /* 4. Safety net: a database that does not answer must never leave a request
+     open. After 10 seconds the client gets a clear 503. */
+  app.use('/api', (req, res, next) => {
+    const timer = setTimeout(() => {
+      if (!res.headersSent) {
+        res.status(503).json({ message: 'The database did not answer. Try again.' });
+      }
+    }, 10000);
+    timer.unref();
+    res.on('finish', () => clearTimeout(timer));
+    res.on('close', () => clearTimeout(timer));
+    next();
+  });
+
+  /* 5. CSRF guard */
+  app.use('/api', sameOrigin);
+
+  /* 6. Sessions. Customer session first. The staff session is skipped for /customer,
+     so a browser never gets both cookies on one route. */
+  app.use('/api/customer', sessions.customerSession);
+  app.use('/api', (req, res, next) =>
+    req.path.startsWith('/customer') ? next() : sessions.staffSession(req, res, next)
+  );
+
+  /* 7. API routes */
+  app.use('/api/auth', require('./routes/auth'));
+  app.use('/api/customer/auth', require('./routes/customerAuth'));
+
+  /* 8. Unknown API route */
+  app.use('/api', (req, res) => {
+    res.status(404).json({ message: 'The requested endpoint does not exist.' });
+  });
+
+  /* 9. Static frontend files */
+  const frontendDir = path.join(__dirname, '..', 'frontend');
+  app.use(express.static(frontendDir, { extensions: ['html'] }));
+
+  app.get('/', (req, res) => {
+    res.sendFile(path.join(frontendDir, 'index.html'));
+  });
+
+  /* 10. Page not found */
+  app.use((req, res) => {
+    res.status(404).sendFile(path.join(frontendDir, '404.html'));
+  });
+
+  /* 11. Error handler. It must stay last. */
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, next) => {
+    if (err instanceof ApiError) {
+      return res.status(err.status).json({ message: err.message, code: err.code });
+    }
+    if (err && DATABASE_ERRORS.has(err.code)) {
+      console.error('Database error:', err.code, err.message);
+      return res.status(503).json({ message: 'The database is not available. Try again.' });
+    }
+    if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) {
+      return res.status(400).json({ message: 'The request body is not valid JSON.' });
+    }
+    if (err && err.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ message: 'This record already exists.' });
+    }
+    console.error(err);
+    return res.status(500).json({ message: 'Something went wrong on the server. Try again.' });
+  });
+
+  return app;
+}
+
+module.exports = { createApp };

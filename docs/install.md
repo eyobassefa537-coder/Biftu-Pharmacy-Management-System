@@ -1,7 +1,8 @@
 # Install — Biftu Pharmacy Management System
 
 This guide installs the project on a Windows computer and creates the MySQL database.
-It covers the database user, `backend/.env`, the migrations and the admin seed.
+One script does the database work: the databases, the app user, the migrations,
+the admin seed and the tests. The rest of this guide explains each part.
 
 Author: Eyob Assefa
 
@@ -13,7 +14,7 @@ Author: Eyob Assefa
 | npm | comes with Node | `npm -v` |
 | MySQL Server | 8.0 | `mysql --version` |
 | Git Bash | any recent | used for the commands below |
-| MySQL Workbench or MySQL Shell | optional | a GUI for the SQL steps |
+| MySQL Workbench or MySQL Shell | optional | to look at the database |
 
 The commands use Git Bash paths, because this computer uses Windows. Write paths with forward slashes and put them in quotes when they contain spaces.
 
@@ -26,40 +27,9 @@ npm install
 
 This reads `backend/package.json` and creates `backend/node_modules`.
 
-## 3. Create the MySQL app user
+## 3. Create `backend/.env`
 
-The app must not use the `root` account. It gets its own user with rights on one database only.
-
-The commands below read the password from `backend/.env`, so you do not type it twice. Create `.env` first (section 4), then come back here.
-
-```bash
-cd "/c/Users/hp/Desktop/Biftu pharmacy system/backend"
-DBPASS=$(grep '^DB_PASSWORD=' .env | cut -d= -f2-)
-"/c/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe" -u root -p -e "
-CREATE USER IF NOT EXISTS 'biftu_app'@'localhost' IDENTIFIED BY '$DBPASS';
-GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES, DROP, CREATE TEMPORARY TABLES
-  ON biftu_pharmacy.* TO 'biftu_app'@'localhost';
-FLUSH PRIVILEGES;"
-```
-
-- `-p` asks for the **root** password. Type it and press Enter.
-- No output means success.
-- `ERROR 1045 (28000)` means the root password is wrong.
-- The grant works before the database exists. The migration runner creates `biftu_pharmacy`.
-
-**Option B — MySQL Workbench.** Sign in as `root`, open a query tab, and run the same three statements. Replace `$DBPASS` with the real value from `backend/.env`. Do not save the tab with the password in it.
-
-Why these rights:
-
-| Right | Needed for |
-| --- | --- |
-| `SELECT`, `INSERT`, `UPDATE`, `DELETE` | normal app work |
-| `CREATE`, `ALTER`, `INDEX`, `REFERENCES`, `DROP` | running the migrations |
-| `CREATE TEMPORARY TABLES` | MySQL session store work |
-
-The user gets no rights on other databases. It is not a `root` account.
-
-## 4. Create `backend/.env`
+The database script (section 4) reads this file, so create it first.
 
 Copy the template:
 
@@ -101,7 +71,77 @@ Rules for `.env`:
 
 If you do not create `.env`, the app falls back to `root` with no password, and the migration runner prints a warning. Do not use that fallback on a real system.
 
+## 4. Set up the database
+
+One script does all the database work. It creates `biftu_pharmacy` and
+`biftu_pharmacy_test`, creates the app user `biftu_app` with the password from
+`backend/.env`, applies the migrations, creates the owner account and runs the
+tests.
+
+The grant SQL lives in that script only. This guide does not repeat it, so the
+two cannot disagree.
+
+Before you run it, finish section 2 and create `backend/.env` (section 3).
+
+```bash
+cd "/c/Users/hp/Desktop/Biftu pharmacy system"
+bash scripts/setup-all.sh
+```
+
+The script asks for the MySQL **root** password once. It is not shown or saved.
+The app password comes from `.env`, so you do not type it.
+
+Optional values before the command:
+
+| Value | Use |
+| --- | --- |
+| `MYSQL_ROOT_PASSWORD` | the root password, for automation. Do not keep it in a file. |
+| `MYSQL_ROOT_USER` | the MySQL admin user, default `root` |
+| `MYSQL_BIN` | full path to the `mysql` client, if it is not in the default place |
+
+Expected end:
+
+```
+---- TEST RESULT ----
+Tests run: 47
+Pass:      47
+Fail:      0
+---------------------
+
+All steps passed.
+```
+
+The number of tests grows as the project grows. What matters is `Fail: 0` and
+`All steps passed.`
+
+The app user gets rights on `biftu_pharmacy` and `biftu_pharmacy_test` only.
+`biftu_pharmacy_test` is for `npm test`. The user is not `root`.
+
+Why these rights:
+
+| Right | Needed for |
+| --- | --- |
+| `SELECT`, `INSERT`, `UPDATE`, `DELETE` | normal app work |
+| `CREATE`, `ALTER`, `INDEX`, `REFERENCES`, `DROP` | running the migrations |
+| `CREATE TEMPORARY TABLES` | MySQL session store work |
+
+### If the script stops
+
+| Message | Cause | Fix |
+| --- | --- | --- |
+| `The mysql client was not found` | `mysql` is not in `PATH` | set `MYSQL_BIN` to the full path, for example `/c/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe` |
+| `ERROR 1045 (28000)` then `The SQL step failed` | wrong root password, or no root rights | use the correct root password; ask the computer owner |
+| `The app user cannot connect` | `.env` and MySQL disagree | set `DB_PASSWORD` in `.env`, then run the script again |
+| `Test run did not finish` | the test run crashed | read the log path in the message |
+| `Fail:` is not `0` | real test failures | read the failing test names and the log |
+
+Run the script again after a fix. It is safe to repeat: it does not delete data,
+and the seed does nothing when the owner exists.
+
 ## 5. Check that the app user can connect
+
+The script in section 4 already does this check. Use these commands only when
+you need to find a connection problem.
 
 **With the MySQL client:**
 
@@ -132,6 +172,9 @@ If this fails, fix it before you run the migrations. The migration runner uses t
 
 ## 6. Run the migrations
 
+The script in section 4 already runs these steps. Use them only to run one
+part again by hand.
+
 ```bash
 cd "/c/Users/hp/Desktop/Biftu pharmacy system/backend"
 npm run db:migrate
@@ -146,9 +189,11 @@ applied  002_roles_and_permissions.sql
 applied  003_pharmacy_settings.sql
 ```
 
-The runner creates the database `biftu_pharmacy`, then 25 tables: 22 business tables, two session tables (`sessions`, `customer_sessions`), and the `schema_migrations` table.
+The script in section 4 creates `biftu_pharmacy`. The runner then adds 25 tables: 22 business tables, two session tables (`sessions`, `customer_sessions`), and the `schema_migrations` table.
 
 ## 7. Create the owner account
+
+The script in section 4 already does this step.
 
 ```bash
 npm run db:seed
@@ -164,7 +209,7 @@ Admin account created.
 
 The seed creates one account and no business records. It is safe to run again: it does nothing when the username already exists.
 
-The seed marks the account so it must change the password after the first sign-in. The check for that flag is built in phase 2.
+The seed marks the account so it must change the password after the first sign-in.
 
 ## 8. Start the server
 
@@ -182,18 +227,20 @@ curl http://localhost:4000/api/health
 
 Expected: `{"status":"ok","database":true,...}`.
 
-**Important:** after phase 1, the old login route and old data routes do not match the new schema. The sign-in page cannot be used until phase 2 rebuilds authentication. Today only `/api/health` and the static pages work.
+The sign-in page works with the staff account from section 7. After sign in, the
+staff dashboard opens. The business screens (inventory, sales, reports) come in
+later phases, so the dashboard shows its shell only.
 
 ## 9. Troubleshooting
 
 | Message | Cause | Fix |
 | --- | --- | --- |
 | `ERROR 1045` when you run `mysql -u root -p` | wrong root password | use the correct root password; ask the computer owner |
-| `Access denied for user 'biftu_app'@'localhost'` | wrong `DB_PASSWORD` in `.env`, or the user was not created | repeat section 3, then check section 5 |
+| `Access denied for user 'biftu_app'@'localhost'` | wrong `DB_PASSWORD` in `.env`, or the user was not created | run `bash scripts/setup-all.sh` again (section 4) |
 | `ECONNREFUSED 127.0.0.1:3306` | MySQL is not running | start the MySQL service |
-| `Unknown database 'biftu_pharmacy'` | migrations not run | `npm run db:migrate` |
+| `Unknown database 'biftu_pharmacy'` | the databases were not created | run `bash scripts/setup-all.sh` (section 4) |
 | `Migration ... was changed after it was applied` | an applied `.sql` file was edited | restore the file, or add a new numbered migration |
-| `ER_TABLEACCESS_DENIED_ERROR` | the grant is incomplete | repeat section 3 with the full grant list |
+| `ER_TABLEACCESS_DENIED_ERROR` | the grant is incomplete | run `bash scripts/setup-all.sh` again (section 4) |
 | `No .env file at ...` | `.env` is missing | copy `.env.example` and fill it |
 
 ## 10. Security checklist before production
@@ -201,7 +248,7 @@ Expected: `{"status":"ok","database":true,...}`.
 - [ ] `SESSION_SECRET` is long, random and different from the local one.
 - [ ] `ADMIN_PASSWORD` is not the default and was changed at first sign-in.
 - [ ] `NODE_ENV=production`.
-- [ ] The app user has rights on `biftu_pharmacy` only.
+- [ ] The app user has rights on `biftu_pharmacy` and `biftu_pharmacy_test` only.
 - [ ] `.env` is not in Git.
 - [ ] The database port is not open to the internet.
 - [ ] A backup exists before the first real data entry.

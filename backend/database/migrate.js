@@ -60,19 +60,35 @@ async function main() {
     throw new Error(`No .sql files found in ${MIGRATIONS_DIR}.`);
   }
 
+  const host = process.env.DB_HOST || '127.0.0.1';
+  const isLocalHost = host === '127.0.0.1' || host === 'localhost' || host === '::1';
+
   const conn = await mysql.createConnection({
-    host: process.env.DB_HOST || '127.0.0.1',
+    host,
     port: Number(process.env.DB_PORT) || 3306,
     user: process.env.DB_USER || 'root',
     password: process.env.DB_PASSWORD || '',
     multipleStatements: true,
     charset: 'utf8mb4',
+    allowPublicKeyRetrieval: isLocalHost,
   });
 
   try {
-    await conn.query(
-      `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
-    );
+    try {
+      await conn.query(
+        `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
+      );
+    } catch (err) {
+      /* The app user has rights on one database only, so it cannot create
+         that database. Point to the one place that holds the SQL. */
+      if (err.code === 'ER_DBACCESS_DENIED_ERROR') {
+        throw new Error(
+          `${process.env.DB_USER} cannot create the database "${dbName}".\n` +
+            'A MySQL admin must create it once as root. Run section 4 of docs/install.md.'
+        );
+      }
+      throw err;
+    }
     await conn.query(`USE \`${dbName}\``);
     await conn.query(`
       CREATE TABLE IF NOT EXISTS schema_migrations (

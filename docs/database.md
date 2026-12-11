@@ -124,8 +124,8 @@ Foreign key actions:
 ### Before the first run
 
 1. Install MySQL 8.0 and start the service.
-2. Create the database user and grant rights on `biftu_pharmacy`.
-3. Copy `backend/.env.example` to `backend/.env` and set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME`. Never commit `.env`.
+2. Copy `backend/.env.example` to `backend/.env` and set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME`. Never commit `.env`.
+3. Run `bash scripts/setup-all.sh` from the project root. It creates the databases, the app user and the grants as root, then runs the migrations, the seed and the tests. See `docs/install.md` section 4.
 
 ### Commands
 
@@ -140,7 +140,7 @@ npm run db:status    # show applied and pending files
 
 What the runner does:
 
-1. Connects with the `.env` values and creates the database if it does not exist.
+1. Connects with the `.env` values. Root must create the database first; see `docs/install.md` section 4. The runner also creates it if the user is allowed to.
 2. Creates `schema_migrations` if it does not exist.
 3. Reads `database/migrations/*.sql` in file-name order.
 4. Skips files that are already applied, after it checks their sha256 checksum.

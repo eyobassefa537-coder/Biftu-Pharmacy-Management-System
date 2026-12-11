@@ -1,4 +1,9 @@
 (function () {
+  var text = window.BIFTU_TEXT || {};
+  function t(key, fallback) {
+    return Object.prototype.hasOwnProperty.call(text, key) ? text[key] : fallback;
+  }
+
   const form = document.getElementById('login-form');
   const errorBox = document.getElementById('login-error');
   const button = document.getElementById('login-btn');
@@ -15,8 +20,8 @@
   toggle.addEventListener('click', function () {
     const show = password.type === 'password';
     password.type = show ? 'text' : 'password';
-    toggle.textContent = show ? 'Hide' : 'Show';
-    toggle.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    toggle.textContent = show ? t('signin.hide', 'Hide') : t('signin.show', 'Show');
+    toggle.setAttribute('aria-label', show ? t('signin.hidePassword', 'Hide password') : t('signin.showPassword', 'Show password'));
   });
 
   function showError(message) {
@@ -31,12 +36,12 @@
     const username = form.username.value.trim();
     const pass = form.password.value;
     if (!username || !pass) {
-      showError('Enter your username and password.');
+      showError(t('signin.errorMissing', 'Enter your username and password.'));
       return;
     }
 
     button.disabled = true;
-    button.textContent = 'Signing in...';
+    button.textContent = t('signin.working', 'Signing in...');
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
@@ -46,15 +51,15 @@
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        showError(body.message || 'Sign in failed. Try again.');
+        showError(body.message || t('signin.errorFailed', 'Sign in failed. Try again.'));
         return;
       }
       window.location.replace('/dashboard.html');
     } catch (err) {
-      showError('The server did not answer. Check your connection.');
+      showError(t('signin.errorNetwork', 'The server did not answer. Check your connection.'));
     } finally {
       button.disabled = false;
-      button.textContent = 'Sign in';
+      button.textContent = t('signin.submit', 'Sign in');
     }
   });
 })();

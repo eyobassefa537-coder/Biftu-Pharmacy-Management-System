@@ -11,7 +11,7 @@
 require('dotenv').config();
 
 const bcrypt = require('bcryptjs');
-const { pool } = require('../src/config/db');
+const { pool } = require('../config/db');
 
 const USERNAME_PATTERN = /^[A-Za-z0-9._-]{3,60}$/;
 

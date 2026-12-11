@@ -103,8 +103,8 @@ Expected end:
 
 ```
 ---- TEST RESULT ----
-Tests run: 46
-Pass:      46
+Tests run: 54
+Pass:      54
 Fail:      0
 ---------------------
 
@@ -132,7 +132,7 @@ Why these rights:
 | `Test run did not finish` | the test run crashed | read the log path in the message |
 | `Fail:` is not `0` | real test failures | read the failing test names and the log |
 
-For a wrong root password or a connection error, see section 9.
+For a wrong root password or a connection error, see section 10.
 
 Run the script again after a fix. It is safe to repeat: it does not delete data,
 and the seed does nothing when the owner exists.
@@ -159,6 +159,8 @@ owner account, and it leaves the server running on the port in
 | `bash scripts/dev-db.sh ensure` | start it only when it is down, then check the app login |
 | `bash scripts/dev-db.sh stop` | stop the server |
 | `bash scripts/dev-db.sh status` | show if the server answers |
+| `bash scripts/dev-db.sh backup [database]` | write a timestamped backup |
+| `bash scripts/dev-db.sh restore <file> <database>` | load a backup into a development database |
 
 Set `DB_PORT` in `backend/.env` to the port of this server (default `3307`).
 
@@ -251,6 +253,19 @@ database first in that case.
 
 Open `http://localhost:4000`.
 
+A staff member with `must_change_password` set can open only the password page.
+The server reads the flag from the `users` table on every page request and on
+every staff API call. The session holds the user id only, so a browser cookie,
+a browser variable or a stale session cannot skip the change. The server
+redirects every other protected page to `/password.html`, and the staff API
+answers `403` with the code `password_change_required` until the password
+changes. After the change, the app goes to the dashboard for the role. The flag
+is cleared in the database, so later logins go straight to the dashboard.
+
+To require the change again, set the flag by hand and the next page request
+obeys it. To close an account, set `is_active = 0`; the next page request
+sends that user to the sign-in page.
+
 Check the database link:
 
 ```bash
@@ -273,7 +288,93 @@ npm run db:sessions:clean
 The command keeps every valid session of an active account. It does not log out
 normal users.
 
-## 9. Troubleshooting
+## 9. Back up and restore the development database
+
+```bash
+bash scripts/dev-db.sh backup
+bash scripts/dev-db.sh backup biftu_pharmacy_test
+```
+
+Each backup is a plain `.sql` file in `.localdb/backups/`, with the database name
+and a timestamp. The folder is not in Git, and the files contain no passwords.
+On Windows the folder is inside your user profile, and the files are as private
+as your Windows account. On Linux and macOS the backup command also sets the
+folder and file permissions to the owner only.
+
+### Daily automatic backup
+
+The daily script starts the development database when it is down, writes one
+backup per day, and writes the result to `.localdb/backup.log`.
+
+```bash
+bash scripts/backup-daily.sh
+```
+
+How it protects the backups:
+
+| Rule | What happens |
+| --- | --- |
+| One run at a time | a lock folder `.localdb/backup.lock` stops a second run |
+| One backup per day | a second run the same day does nothing |
+| Database down | the script starts it; if it does not start, the run stops and adds the reason to the log |
+| Incomplete dump | the dump goes to a `.part` file and gets its real name only after the header, the end marker and the size pass |
+| Access | files are owner-only (`chmod 600`), the folder is `700`, and `.localdb/` is not in Git |
+
+`npm start` also runs the daily backup once before the server starts. The
+script skips the run when a backup from today already exists, so the app start
+and the scheduled task do not make two files.
+
+Schedule it once with Windows Task Scheduler. The task runs every day at 20:00
+while the Windows user is signed in. It stores no password. A task of this kind
+runs only in a normal signed-in Windows session. If the computer is off at
+20:00, the task runs at the next start (`StartWhenAvailable`).
+
+```bash
+npm run db:backup:schedule
+```
+
+Change the time with `-Time`, and remove the task when you do not need it:
+
+```bash
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/schedule-backups.ps1 -Time 22:30
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/schedule-backups.ps1 -Remove
+```
+
+To keep only the last 14 days, set `BACKUP_KEEP_DAYS=14` before the run, for
+example in the task command. Without that value the script keeps every backup.
+
+Restore a backup into one named database:
+
+```bash
+bash scripts/dev-db.sh restore .localdb/backups/biftu_pharmacy_test_20261211-101500.sql biftu_pharmacy_test
+```
+
+The restore command accepts only the two development databases and only files in
+`.localdb/backups/`. A restore replaces the tables in the target database. Test a
+restore on `biftu_pharmacy_test` first.
+
+### Restore by hand
+
+Use the MySQL client when the restore command refuses a file. Load first into
+`biftu_pharmacy_test` and look at the result before you touch
+`biftu_pharmacy`.
+
+```bash
+cd "/c/Users/hp/Desktop/Biftu pharmacy system"
+"/c/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe" \
+  --defaults-extra-file=.localdb/root.cnf biftu_pharmacy_test \
+  < .localdb/backups/biftu_pharmacy_test_20261211-104432.sql
+
+"/c/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe" \
+  --defaults-extra-file=.localdb/root.cnf biftu_pharmacy_test \
+  -e "SELECT id, username, role_id FROM users;"
+```
+
+The file replaces the tables in the named database. A backup made from
+`biftu_pharmacy` restores into `biftu_pharmacy_test` the same way. Never use
+this command on the production database without a fresh backup.
+
+## 10. Troubleshooting
 
 | Message | Cause | Fix |
 | --- | --- | --- |
@@ -285,7 +386,7 @@ normal users.
 | `ER_TABLEACCESS_DENIED_ERROR` | the grant is incomplete | run `bash scripts/setup-all.sh` again (section 4) |
 | `No .env file at ...` | `.env` is missing | copy `.env.example` and fill it |
 
-## 10. Security checklist before production
+## 11. Security checklist before production
 
 - [ ] `SESSION_SECRET` is long, random and different from the local one.
 - [ ] `ADMIN_PASSWORD` is not the default and was changed at first sign-in.

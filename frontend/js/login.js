@@ -13,7 +13,9 @@
   fetch('/api/auth/me', { credentials: 'same-origin' })
     .then((r) => (r.ok ? r.json() : null))
     .then((body) => {
-      if (body && body.user) window.location.replace('/dashboard.html');
+      if (body && body.user) {
+        window.location.replace(body.user.must_change_password ? '/password.html' : '/dashboard.html');
+      }
     })
     .catch(() => {});
 
@@ -54,7 +56,11 @@
         showError(body.message || t('signin.errorFailed', 'Sign in failed. Try again.'));
         return;
       }
-      window.location.replace('/dashboard.html');
+      if (body.user && body.user.must_change_password) {
+        window.location.replace('/password.html');
+      } else {
+        window.location.replace(body.dashboard || '/dashboard.html');
+      }
     } catch (err) {
       showError(t('signin.errorNetwork', 'The server did not answer. Check your connection.'));
     } finally {

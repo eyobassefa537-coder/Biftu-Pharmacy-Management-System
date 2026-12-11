@@ -95,8 +95,9 @@
         }
         form.reset();
         showSuccess(t('password.success', 'Password changed.'));
+        var dashboard = (result.body && result.body.dashboard) || '/dashboard.html';
         window.setTimeout(function () {
-          window.location.replace('/dashboard.html');
+          window.location.replace(dashboard);
         }, 1200);
       })
       .catch(function () {

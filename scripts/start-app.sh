@@ -25,6 +25,12 @@ if ! bash "$ROOT/scripts/dev-db.sh" ensure; then
   exit 1
 fi
 
+# 3a. First start of the day: write one backup. It skips when today has a
+# backup, and a failure never stops the app.
+if ! bash "$ROOT/scripts/backup-daily.sh"; then
+  printf 'Warning: the daily database backup did not run. Read .localdb/backup.log.\n' >&2
+fi
+
 if ! ( cd "$BACKEND" && node -e "
 require('dotenv').config();
 const { ping } = require('./config/db');

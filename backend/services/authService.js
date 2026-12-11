@@ -5,6 +5,19 @@ const loginActivity = require('./loginActivityService');
 
 const BAD_LOGIN = 'The username or password is not correct.';
 
+/* One dashboard serves every role today. Add role pages here when they exist. */
+const ROLE_DASHBOARD = {
+  owner: '/dashboard.html',
+  admin: '/dashboard.html',
+  pharmacist: '/dashboard.html',
+  cashier: '/dashboard.html',
+  inventory_manager: '/dashboard.html',
+};
+
+function dashboardForRole(role) {
+  return ROLE_DASHBOARD[role] || '/dashboard.html';
+}
+
 function publicUser(user) {
   return {
     id: user.id,
@@ -79,4 +92,16 @@ async function changePassword(userId, currentPassword, newPassword) {
   return true;
 }
 
-module.exports = { login, changePassword, publicUser };
+async function profile(userId) {
+  const [rows] = await pool.query(
+    `SELECT u.id, u.full_name, u.username, u.must_change_password, u.role_id, r.name AS role
+     FROM users u
+     JOIN roles r ON r.id = u.role_id
+     WHERE u.id = ?`,
+    [userId]
+  );
+  if (rows.length === 0) throw new ApiError(404, 'User not found.', 'not_found');
+  return publicUser(rows[0]);
+}
+
+module.exports = { login, changePassword, profile, publicUser, dashboardForRole };

@@ -8,9 +8,11 @@
 # (default 3307).
 #
 # Usage:
-#   bash scripts/dev-db.sh start    start the server and prepare the databases
-#   bash scripts/dev-db.sh stop     stop the server
-#   bash scripts/dev-db.sh status   show if the server answers
+#   bash scripts/dev-db.sh start                         start the server and prepare the databases
+#   bash scripts/dev-db.sh stop                          stop the server
+#   bash scripts/dev-db.sh status                        show if the server answers
+#   bash scripts/dev-db.sh backup [database]             write a timestamped .sql backup
+#   bash scripts/dev-db.sh restore <file> <database>     load a backup into a development database
 #
 # The root password of this development server is random. It is kept in
 # .localdb/root.cnf, which is not in Git. The app uses the values in
@@ -25,6 +27,7 @@ CNF="$LOCAL/root.cnf"
 LOG="$LOCAL/mysqld.log"
 PIDFILE="$LOCAL/mysqld.pid"
 BACKEND="$ROOT/backend"
+BACKUP_DIR="$LOCAL/backups"
 ENV_FILE="$BACKEND/.env"
 
 die() { printf 'STOP: %s\n' "$*" >&2; exit 1; }
@@ -47,6 +50,7 @@ find_bin() {
 MYSQLD="$(find_bin mysqld "/c/Program Files/MySQL/MySQL Server 8.0/bin/mysqld.exe")"
 MYSQL="$(find_bin mysql "/c/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe")"
 MYSQLADMIN="$(find_bin mysqladmin "/c/Program Files/MySQL/MySQL Server 8.0/bin/mysqladmin.exe")"
+MYSQLDUMP="$(find_bin mysqldump "/c/Program Files/MySQL/MySQL Server 8.0/bin/mysqldump.exe")"
 BASEDIR="$(cd "$(dirname "$MYSQLD")/.." && pwd)"
 
 win_path() { cygpath -m "$1" 2>/dev/null || printf '%s' "$1"; }
@@ -192,10 +196,59 @@ status() {
   fi
 }
 
+dev_database() {
+  [ "$1" = "$DB_NAME" ] || [ "$1" = "$TEST_DB_NAME" ]
+}
+
+backup() {
+  local db="${1:-$DB_NAME}" stamp file
+  dev_database "$db" || die "Backup works for $DB_NAME and $TEST_DB_NAME only."
+  server_running || die "The development database is not running. Run: bash scripts/dev-db.sh start"
+
+  mkdir -p "$BACKUP_DIR"
+  chmod 700 "$BACKUP_DIR" || true
+  stamp="$(date +%Y%m%d-%H%M%S)"
+  file="$BACKUP_DIR/${db}_${stamp}.sql"
+
+  if ! "$MYSQLDUMP" --defaults-extra-file="$CNF" --single-transaction --quick \
+    --routines --triggers --no-tablespaces --set-gtid-purged=OFF "$db" > "$file"; then
+    rm -f "$file"
+    die "The backup did not complete. The database is unchanged."
+  fi
+
+  chmod 600 "$file"
+  say "Backup saved: $file"
+}
+
+restore() {
+  local file="${1:-}" db="${2:-}"
+  [ -n "$file" ] || die "Use: bash scripts/dev-db.sh restore <file> <database>"
+  [ -n "$db" ] || die "Name the target database: $DB_NAME or $TEST_DB_NAME."
+  [ -f "$file" ] || die "Backup file not found: $file"
+
+  file="$(cd "$(dirname "$file")" && pwd)/$(basename "$file")"
+  case "$file" in
+    "$BACKUP_DIR"/*) ;;
+    *) die "Restore only a file in $BACKUP_DIR." ;;
+  esac
+
+  head -1 "$file" | grep -q 'MySQL dump' || die "This file is not a MySQL dump."
+  dev_database "$db" || die "Restore works for $DB_NAME and $TEST_DB_NAME only."
+  server_running || die "The development database is not running. Run: bash scripts/dev-db.sh start"
+
+  if ! "$MYSQL" --defaults-extra-file="$CNF" "$db" < "$file"; then
+    die "The restore did not complete. The database may be partly changed."
+  fi
+
+  say "Restored $file into $db."
+}
+
 case "${1:-}" in
   start) start ;;
   ensure) ensure ;;
   stop) stop ;;
   status) status ;;
-  *) die "Use: bash scripts/dev-db.sh start|ensure|stop|status" ;;
+  backup) backup "${2:-}" ;;
+  restore) restore "${2:-}" "${3:-}" ;;
+  *) die "Use: bash scripts/dev-db.sh start|ensure|stop|status|backup|restore" ;;
 esac

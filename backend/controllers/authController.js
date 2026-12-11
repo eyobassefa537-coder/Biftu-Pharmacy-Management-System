@@ -30,10 +30,12 @@ const login = asyncHandler(async (req, res) => {
 
     limiter.success(key);
     await regenerate(req);
+    /* The session keeps the user id only. The first-login flag is read from
+       the users table on every request, so it is always current. */
     req.session.staff = { id: user.id };
     await save(req);
 
-    return res.json({ user });
+    return res.json({ user, dashboard: authService.dashboardForRole(user.role) });
   } catch (err) {
     if (err.status === 401) limiter.failure(key);
     throw err;
@@ -54,7 +56,10 @@ const logout = asyncHandler(async (req, res) => {
 
 const changePassword = asyncHandler(async (req, res) => {
   await authService.changePassword(req.staff.id, req.body.currentPassword, req.body.newPassword);
-  res.json({ message: 'Password changed.' });
+
+  const user = await authService.profile(req.staff.id);
+
+  res.json({ message: 'Password changed.', user, dashboard: authService.dashboardForRole(user.role) });
 });
 
 const activity = asyncHandler(async (req, res) => {

@@ -5,6 +5,7 @@ const helmet = require('helmet');
 const { pool, ping } = require('./config/db');
 const { buildSessions } = require('./config/sessions');
 const { sameOrigin } = require('./middleware/sameOrigin');
+const { currentStaff } = require('./middleware/permissions');
 const { ApiError } = require('./utils/errors');
 
 const DATABASE_ERRORS = new Set([
@@ -106,10 +107,31 @@ function createApp() {
     res.status(404).json({ message: 'The requested endpoint does not exist.' });
   });
 
-  /* 9. Protected pages. The API checks the session again on every call. */
-  function requireStaffPage(req, res, next) {
-    if (req.session && req.session.staff) return next();
-    return res.redirect('/');
+  /* 9. Protected pages. The session holds the user id only. The account row,
+     the active flag and must_change_password are read from the database on
+     every page request, so a change in the database takes effect at once. */
+  async function requireStaffPage(req, res, next) {
+    if (!req.session || !req.session.staff) return res.redirect('/');
+
+    let staff;
+    try {
+      staff = await currentStaff(req);
+    } catch (err) {
+      return next(err);
+    }
+
+    /* A closed account, or an account that is gone, cannot open a page. */
+    if (!staff) {
+      return req.session.destroy(() => res.redirect('/'));
+    }
+
+    /* A first-login user can open the password page only. */
+    const changingPassword = req.path === '/password' || req.path === '/password.html';
+    if (staff.must_change_password && !changingPassword) {
+      return res.redirect('/password.html');
+    }
+
+    return next();
   }
   app.get(
     ['/dashboard', '/dashboard.html', '/password', '/password.html'],

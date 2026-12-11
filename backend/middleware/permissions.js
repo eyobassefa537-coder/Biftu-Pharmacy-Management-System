@@ -73,4 +73,4 @@ const requireCustomer = wrap(async (req, res, next) => {
   next();
 });
 
-module.exports = { requireStaff, requirePermission, requireCustomer };
+module.exports = { currentStaff, requireStaff, requirePermission, requireCustomer };

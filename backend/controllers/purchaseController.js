@@ -11,8 +11,12 @@ const getPurchase = asyncHandler(async (req, res) => {
 });
 
 const createPurchase = asyncHandler(async (req, res) => {
-  const data = await purchaseService.createPurchase(req.body, req.staff, req.ip);
-  res.status(201).json({ data, message: 'Purchase saved. Stock is updated.' });
+  const result = await purchaseService.createPurchase(req.body, req.staff, req.ip);
+  res.status(result.duplicate ? 200 : 201).json({
+    data: result.purchase,
+    duplicate: result.duplicate,
+    message: result.duplicate ? 'This purchase was already saved.' : 'Purchase saved. Stock is updated.',
+  });
 });
 
 const listSuppliers = asyncHandler(async (req, res) => {

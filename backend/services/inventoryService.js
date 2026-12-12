@@ -3,7 +3,7 @@
  * Stock never goes below zero. Every change writes one stock_movements row.
  */
 const { pool } = require('../config/db');
-const { pageParams, clampPager, pageResult, withTransaction, audit } = require('../utils/query');
+const { pageParams, clampPager, likeTerm, pageResult, withTransaction, audit } = require('../utils/query');
 const { ApiError } = require('../utils/errors');
 
 const MOVEMENT_TYPES = ['purchase', 'sale', 'return', 'adjustment', 'disposal'];
@@ -11,6 +11,13 @@ const MOVEMENT_TYPES = ['purchase', 'sale', 'return', 'adjustment', 'disposal'];
 function numberOr(value, fallback = 0) {
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
+}
+
+/* A date from MySQL as YYYY-MM-DD text. */
+function dayText(value) {
+  if (!value) return '';
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  return String(value).slice(0, 10);
 }
 
 function text(value, max) {
@@ -51,8 +58,8 @@ async function movements(query = {}) {
     where.push('DATE(sm.created_at) <= ?');
     params.push(query.to);
   }
-  if (query.q) {
-    const term = `%${String(query.q).trim()}%`;
+  const term = likeTerm(query.q);
+  if (term) {
     where.push('(m.name LIKE ? OR m.code LIKE ?)');
     params.push(term, term);
   }
@@ -112,36 +119,53 @@ async function stockIn(input, user, ip) {
 
     const before = await usableStock(conn, medicineId);
 
-    const [batch] = await conn.query(
-      `INSERT INTO medicine_batches
-        (medicine_id, batch_number, supplier_id, manufacture_date, expiry_date,
-         quantity_received, quantity_available, purchase_price, selling_price, status, received_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
-       ON DUPLICATE KEY UPDATE
-         quantity_received = quantity_received + VALUES(quantity_received),
-         quantity_available = quantity_available + VALUES(quantity_available),
-         purchase_price = VALUES(purchase_price),
-         selling_price = VALUES(selling_price)`,
-      [
-        medicineId,
-        batchNumber,
-        input.supplier_id || null,
-        input.manufacture_date || null,
-        expiryDate,
-        quantity,
-        quantity,
-        numberOr(input.purchase_price, meds[0].purchase_cost),
-        numberOr(input.selling_price, meds[0].selling_price),
-      ]
+    const price = numberOr(input.purchase_price, meds[0].purchase_cost);
+    const sellPrice = numberOr(input.selling_price, meds[0].selling_price);
+
+    /* The same batch number means the same box. A different expiry date is a
+       different box, so it is refused instead of being merged silently. */
+    const [existingBatches] = await conn.query(
+      'SELECT id, expiry_date FROM medicine_batches WHERE medicine_id = ? AND batch_number = ? FOR UPDATE',
+      [medicineId, batchNumber]
     );
 
-    let batchId = batch.insertId;
-    if (!batchId) {
-      const [rows] = await conn.query(
-        'SELECT id FROM medicine_batches WHERE medicine_id = ? AND batch_number = ?',
-        [medicineId, batchNumber]
+    let batchId;
+    if (existingBatches.length > 0) {
+      const batch = existingBatches[0];
+      if (dayText(batch.expiry_date) !== dayText(expiryDate)) {
+        throw new ApiError(
+          409,
+          `Batch ${batchNumber} already exists for this medicine with expiry ${dayText(batch.expiry_date)}. Use a new batch number.`,
+          'batch_expiry_conflict'
+        );
+      }
+      await conn.query(
+        `UPDATE medicine_batches
+         SET quantity_received = quantity_received + ?, quantity_available = quantity_available + ?,
+             purchase_price = ?, selling_price = ?
+         WHERE id = ?`,
+        [quantity, quantity, price, sellPrice, batch.id]
       );
-      batchId = rows[0].id;
+      batchId = batch.id;
+    } else {
+      const [batch] = await conn.query(
+        `INSERT INTO medicine_batches
+          (medicine_id, batch_number, supplier_id, manufacture_date, expiry_date,
+           quantity_received, quantity_available, purchase_price, selling_price, status, received_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())`,
+        [
+          medicineId,
+          batchNumber,
+          input.supplier_id || null,
+          input.manufacture_date || null,
+          expiryDate,
+          quantity,
+          quantity,
+          price,
+          sellPrice,
+        ]
+      );
+      batchId = batch.insertId;
     }
 
     const after = before + quantity;

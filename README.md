@@ -2,8 +2,9 @@
 
 Management system for **Biftu Pharmacy**, Jimma, Ethiopia.
 
-Phase 1 (database) and phase 2 (authentication, sessions and permissions) are
-complete. The business screens are built in the next phases.
+All business screens are built: medicines, sales, returns and refunds,
+inventory, stock movements, suppliers, purchases and reports. Staff account
+management, settings and customer features come in the next phases.
 
 ## Stack
 
@@ -67,18 +68,27 @@ All visible page text is in `frontend/js/content.js`. Change the text there.
    If you do not have the MySQL root password, run `bash scripts/dev-db.sh start` instead. It starts a separate development database in `.localdb/` on port `3307` and leaves the MySQL service alone.
 5. Run `npm start` in the project root. It starts the development database when needed, then the server. In `backend/`, use `npm start` only when the database already runs.
 
-Database details are in `docs/database.md`.
+- `docs/install.md` — install, database setup and tests
+- `docs/database.md` — tables, keys and migrations
+- `docs/api.md` — every HTTP endpoint, with authentication, permissions and examples
+- `docs/code-review.md` — review findings and their priority
 
 ## Status
 
 - [x] Project folder structure
 - [x] Database schema, migrations and role/permission seed (phase 1)
 - [x] Authentication, sessions and permissions (phase 2)
-- [ ] Inventory management
-- [ ] Sales and point of sale
-- [ ] Stock tracking
-- [ ] Reports
-- [ ] Supplier and user management
+- [x] Inventory management
+- [x] Sales and point of sale
+- [x] Stock tracking
+- [x] Reports
+- [x] Supplier and purchase management
+- [x] Returns and refunds
+- [x] API documentation and code review
+- [ ] Staff account management
+- [ ] System settings screens
+- [ ] Customer accounts, credit and supplier payments
+- [ ] Automated browser tests
 
 ## Author
 

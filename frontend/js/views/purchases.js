@@ -219,6 +219,11 @@
 
           var linesBox = modal.querySelector('#p-lines');
           var errorBox = modal.querySelector('#pu-error');
+          /* One reference per purchase form. A retry of the same form keeps it. */
+          var reference =
+            window.crypto && window.crypto.randomUUID
+              ? window.crypto.randomUUID()
+              : 'po-' + Date.now() + '-' + Math.random().toString(16).slice(2);
 
           function recount() {
             var sum = 0;
@@ -270,6 +275,7 @@
               await UI.api('/api/purchases', {
                 method: 'POST',
                 body: {
+                  client_reference: reference,
                   supplier_id: Number(modal.querySelector('#p-supplier').value),
                   supplier_invoice_no: modal.querySelector('#p-invoice').value,
                   order_date: modal.querySelector('#p-date').value,

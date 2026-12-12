@@ -4,8 +4,17 @@
  * A received purchase adds batches and stock movements in one transaction.
  * The supplier invoice number is kept for the paper record.
  */
+const crypto = require('crypto');
 const { pool } = require('../config/db');
-const { pageParams, clampPager, pageResult, withTransaction, reference, audit } = require('../utils/query');
+const {
+  pageParams,
+  clampPager,
+  likeTerm,
+  pageResult,
+  withTransaction,
+  reference,
+  audit,
+} = require('../utils/query');
 const { ApiError } = require('../utils/errors');
 
 function money(value) {
@@ -27,12 +36,35 @@ async function usableStock(conn, medicineId) {
   return Number(rows[0].total) || 0;
 }
 
+/* A date from MySQL as YYYY-MM-DD text. */
+function dayText(value) {
+  if (!value) return '';
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  return String(value).slice(0, 10);
+}
+
+async function findByClientReference(clientReference) {
+  const [rows] = await pool.query('SELECT id FROM purchases WHERE client_reference = ?', [clientReference]);
+  if (rows.length === 0) return null;
+  return getPurchase(rows[0].id);
+}
+
 async function createPurchase(input, user, ip) {
+  /* One stable reference per purchase form. A second submit returns the first
+     purchase and adds no stock again. */
+  const given = input.client_reference ? String(input.client_reference).trim().slice(0, 64) : '';
+  const clientReference = given || `srv-${crypto.randomUUID()}`;
+
+  const existing = await findByClientReference(clientReference);
+  if (existing) return { purchase: existing, duplicate: true };
+
   const items = Array.isArray(input.items) ? input.items : [];
   if (items.length === 0) throw new ApiError(400, 'Add at least one item to the purchase.', 'bad_request');
   if (!input.supplier_id) throw new ApiError(400, 'Choose a supplier.', 'bad_request');
 
-  const purchaseId = await withTransaction(async (conn) => {
+  let purchaseId;
+  try {
+    purchaseId = await withTransaction(async (conn) => {
     const [suppliers] = await conn.query('SELECT id, name FROM suppliers WHERE id = ?', [input.supplier_id]);
     if (suppliers.length === 0) throw new ApiError(404, 'Supplier not found.', 'not_found');
 
@@ -61,11 +93,12 @@ async function createPurchase(input, user, ip) {
 
     const [purchaseResult] = await conn.query(
       `INSERT INTO purchases
-        (po_number, supplier_id, supplier_invoice_no, status, order_date, received_date,
-         subtotal, discount, total, notes, created_by)
-       VALUES (?, ?, ?, 'received', ?, CURDATE(), ?, ?, ?, ?, ?)`,
+        (po_number, client_reference, supplier_id, supplier_invoice_no, status, order_date,
+         received_date, subtotal, discount, total, notes, created_by)
+       VALUES (?, ?, ?, ?, 'received', ?, CURDATE(), ?, ?, ?, ?, ?)`,
       [
         poNumber,
+        clientReference,
         input.supplier_id,
         input.supplier_invoice_no ? String(input.supplier_invoice_no).slice(0, 80) : null,
         orderDate,
@@ -99,34 +132,52 @@ async function createPurchase(input, user, ip) {
 
       const before = await usableStock(conn, item.medicine_id);
 
-      await conn.query(
-        `INSERT INTO medicine_batches
-          (medicine_id, batch_number, supplier_id, purchase_id, manufacture_date, expiry_date,
-           quantity_received, quantity_available, purchase_price, selling_price, status, received_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
-         ON DUPLICATE KEY UPDATE
-           quantity_received = quantity_received + VALUES(quantity_received),
-           quantity_available = quantity_available + VALUES(quantity_available),
-           purchase_price = VALUES(purchase_price),
-           selling_price = VALUES(selling_price)`,
-        [
-          item.medicine_id,
-          item.batch_number,
-          input.supplier_id,
-          id,
-          item.manufacture_date,
-          item.expiry_date,
-          item.quantity,
-          item.quantity,
-          item.purchase_price,
-          item.selling_price,
-        ]
-      );
-
-      const [batchRows] = await conn.query(
-        'SELECT id FROM medicine_batches WHERE medicine_id = ? AND batch_number = ?',
+      /* The same batch number means the same box. A different expiry date is a
+         different box, so it is refused instead of being merged silently. */
+      const [existingBatches] = await conn.query(
+        'SELECT id, expiry_date FROM medicine_batches WHERE medicine_id = ? AND batch_number = ? FOR UPDATE',
         [item.medicine_id, item.batch_number]
       );
+
+      let batchId;
+      if (existingBatches.length > 0) {
+        const batch = existingBatches[0];
+        if (dayText(batch.expiry_date) !== dayText(item.expiry_date)) {
+          throw new ApiError(
+            409,
+            `Item ${item.medicine_id}: batch ${item.batch_number} already exists with expiry ${dayText(batch.expiry_date)}. Use a new batch number.`,
+            'batch_expiry_conflict'
+          );
+        }
+        await conn.query(
+          `UPDATE medicine_batches
+           SET quantity_received = quantity_received + ?, quantity_available = quantity_available + ?,
+               purchase_price = ?, selling_price = ?
+           WHERE id = ?`,
+          [item.quantity, item.quantity, item.purchase_price, item.selling_price, batch.id]
+        );
+        batchId = batch.id;
+      } else {
+        const [batch] = await conn.query(
+          `INSERT INTO medicine_batches
+            (medicine_id, batch_number, supplier_id, purchase_id, manufacture_date, expiry_date,
+             quantity_received, quantity_available, purchase_price, selling_price, status, received_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())`,
+          [
+            item.medicine_id,
+            item.batch_number,
+            input.supplier_id,
+            id,
+            item.manufacture_date,
+            item.expiry_date,
+            item.quantity,
+            item.quantity,
+            item.purchase_price,
+            item.selling_price,
+          ]
+        );
+        batchId = batch.insertId;
+      }
 
       await conn.query(
         `INSERT INTO stock_movements
@@ -135,7 +186,7 @@ async function createPurchase(input, user, ip) {
          VALUES (?, ?, 'purchase', ?, ?, ?, ?, 'purchase', ?, ?)`,
         [
           item.medicine_id,
-          batchRows[0].id,
+          batchId,
           item.quantity,
           before,
           before + item.quantity,
@@ -145,18 +196,8 @@ async function createPurchase(input, user, ip) {
         ]
       );
 
-      if (item.purchase_price > 0) {
-        await conn.query('UPDATE medicines SET purchase_cost = ? WHERE id = ?', [
-          item.purchase_price,
-          item.medicine_id,
-        ]);
-      }
-      if (item.selling_price > 0) {
-        await conn.query('UPDATE medicines SET selling_price = ? WHERE id = ?', [
-          item.selling_price,
-          item.medicine_id,
-        ]);
-      }
+      /* The catalog price is not changed here. A new price belongs to this
+         batch and is changed on the medicine form by an authorized user. */
     }
 
     await audit(conn, {
@@ -168,10 +209,17 @@ async function createPurchase(input, user, ip) {
       ip,
     });
 
-    return id;
-  });
+      return id;
+    });
+  } catch (err) {
+    if (err && err.code === 'ER_DUP_ENTRY') {
+      const duplicate = await findByClientReference(clientReference);
+      if (duplicate) return { purchase: duplicate, duplicate: true };
+    }
+    throw err;
+  }
 
-  return getPurchase(purchaseId);
+  return { purchase: await getPurchase(purchaseId), duplicate: false };
 }
 
 async function listPurchases(query = {}) {
@@ -191,8 +239,8 @@ async function listPurchases(query = {}) {
     where.push('p.supplier_id = ?');
     params.push(query.supplier_id);
   }
-  if (query.q) {
-    const term = `%${String(query.q).trim()}%`;
+  const term = likeTerm(query.q);
+  if (term) {
     where.push('(p.po_number LIKE ? OR p.supplier_invoice_no LIKE ? OR s.name LIKE ?)');
     params.push(term, term, term);
   }

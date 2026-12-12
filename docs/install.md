@@ -18,6 +18,9 @@ Author: Eyob Assefa
 
 The commands use Git Bash paths, because this computer uses Windows. Write paths with forward slashes and put them in quotes when they contain spaces.
 
+The full HTTP API is described in `docs/api.md`. The review findings are in
+`docs/code-review.md`.
+
 ## 2. Install the Node packages
 
 ```bash

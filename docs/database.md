@@ -155,6 +155,7 @@ Current migrations:
 | `003_pharmacy_settings.sql` | The single settings row for Biftu Pharmacy. |
 | `004_medicine_code_and_sale_key.sql` | `medicines.code` unique key; `sales.client_reference` unique key for duplicate-sale protection. |
 | `005_returns_and_refunds.sql` | `returns.client_reference` and `returns.refund_reference`; the `refunds` money ledger; the `returns.view` permission. |
+| `006_integrity_keys_and_checks.sql` | `purchases.client_reference` unique key for duplicate-purchase protection; CHECK constraints that keep `medicine_batches` quantities at zero or more. |
 
 Rules to keep:
 

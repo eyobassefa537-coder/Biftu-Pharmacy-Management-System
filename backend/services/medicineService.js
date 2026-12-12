@@ -2,6 +2,7 @@
  * Medicine catalog.
  * Stock is not a column of medicines: it is the sum of the active batches.
  */
+const crypto = require('crypto');
 const { pool } = require('../config/db');
 const { pageParams, clampPager, likeTerm, pageResult, withTransaction, audit } = require('../utils/query');
 const { ApiError } = require('../utils/errors');
@@ -158,6 +159,10 @@ async function create(input, user, ip) {
     const name = cleanText(input.name, 150);
     if (!name) throw new ApiError(400, 'The medicine name is required.', 'bad_request');
 
+    /* A medicine without a code gets a temporary unique value. Two new
+       medicines in one second must not collide on the unique code key. */
+    const tempCode = code || `TMP-${crypto.randomUUID().slice(0, 16)}`;
+
     const [result] = await conn.query(
       `INSERT INTO medicines
         (code, name, generic_name, brand_name, category_id, manufacturer_id,
@@ -166,7 +171,7 @@ async function create(input, user, ip) {
          requires_prescription, is_active)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        code || 'PENDING',
+        tempCode,
         name,
         cleanText(input.generic_name, 150),
         cleanText(input.brand_name, 150),

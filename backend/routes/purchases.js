@@ -22,6 +22,13 @@ router.post(
   body('items.*.batch_number').optional({ values: 'falsy' }).trim().isLength({ max: 60 }),
   body('items.*.purchase_price').optional({ values: 'falsy' }).isFloat({ min: 0 }),
   body('items.*.selling_price').optional({ values: 'falsy' }).isFloat({ min: 0 }),
+  /* One reference per purchase form. A second submit must not add stock twice. */
+  body('client_reference')
+    .notEmpty()
+    .withMessage('The purchase reference is missing. Reload the purchase screen and try again.')
+    .trim()
+    .isLength({ min: 8, max: 64 })
+    .withMessage('The purchase reference must be 8 to 64 characters.'),
   handleValidation,
   controller.createPurchase
 );

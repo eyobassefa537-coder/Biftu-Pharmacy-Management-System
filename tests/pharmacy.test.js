@@ -368,6 +368,7 @@ test('12. a received purchase adds stock and a batch', async () => {
   assert.equal(supplier.status, 201);
 
   const purchase = await client.post('/api/purchases', {
+    client_reference: 'purchase-test-0001',
     supplier_id: supplier.body.data.id,
     supplier_invoice_no: 'INV-8891',
     items: [

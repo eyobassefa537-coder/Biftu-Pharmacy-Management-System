@@ -56,6 +56,25 @@ const requirePermission = (code) =>
     next();
   });
 
+/* Allows a route when the role has at least one of the codes. The route
+   reads req.permissions to send only what the role may see. */
+const requireAnyPermission = (codes) =>
+  wrap(async (req, res, next) => {
+    const staff = await currentStaff(req);
+    if (!staff) throw unauthorized('Your session has ended. Sign in again.');
+
+    if (passwordNotChanged(staff)) {
+      throw new ApiError(403, 'Change your password before you continue.', 'password_change_required');
+    }
+
+    const granted = await permissionService.codesForRole(staff.role_id);
+    if (!codes.some((code) => granted.includes(code))) throw forbidden();
+
+    req.staff = staff;
+    req.permissions = granted;
+    next();
+  });
+
 const requireCustomer = wrap(async (req, res, next) => {
   if (!req.session || !req.session.customer) throw unauthorized('Sign in to continue.');
 
@@ -73,4 +92,10 @@ const requireCustomer = wrap(async (req, res, next) => {
   next();
 });
 
-module.exports = { currentStaff, requireStaff, requirePermission, requireCustomer };
+module.exports = {
+  currentStaff,
+  requireStaff,
+  requirePermission,
+  requireAnyPermission,
+  requireCustomer,
+};

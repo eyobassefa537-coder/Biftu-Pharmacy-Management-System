@@ -1,0 +1,409 @@
+/*
+ * Stock: batches, movements, adjustments and alerts.
+ * Stock never goes below zero. Every change writes one stock_movements row.
+ */
+const { pool } = require('../config/db');
+const { pageParams, clampPager, pageResult, withTransaction, audit } = require('../utils/query');
+const { ApiError } = require('../utils/errors');
+
+const MOVEMENT_TYPES = ['purchase', 'sale', 'return', 'adjustment', 'disposal'];
+
+function numberOr(value, fallback = 0) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function text(value, max) {
+  if (value === undefined || value === null) return null;
+  const out = String(value).trim();
+  return out ? out.slice(0, max) : null;
+}
+
+/* Total usable stock of one medicine, inside the current transaction. */
+async function usableStock(conn, medicineId) {
+  const [rows] = await conn.query(
+    `SELECT COALESCE(SUM(quantity_available), 0) AS total
+     FROM medicine_batches
+     WHERE medicine_id = ? AND status = 'active' AND expiry_date >= CURDATE()`,
+    [medicineId]
+  );
+  return Number(rows[0].total) || 0;
+}
+
+async function movements(query = {}) {
+  const pager = pageParams(query, 25, 200);
+  const where = [];
+  const params = [];
+
+  if (query.medicine_id) {
+    where.push('sm.medicine_id = ?');
+    params.push(query.medicine_id);
+  }
+  if (query.type && MOVEMENT_TYPES.includes(query.type)) {
+    where.push('sm.type = ?');
+    params.push(query.type);
+  }
+  if (query.from) {
+    where.push('DATE(sm.created_at) >= ?');
+    params.push(query.from);
+  }
+  if (query.to) {
+    where.push('DATE(sm.created_at) <= ?');
+    params.push(query.to);
+  }
+  if (query.q) {
+    const term = `%${String(query.q).trim()}%`;
+    where.push('(m.name LIKE ? OR m.code LIKE ?)');
+    params.push(term, term);
+  }
+
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const [countRows] = await pool.query(
+    `SELECT COUNT(*) AS total FROM stock_movements sm JOIN medicines m ON m.id = sm.medicine_id ${whereSql}`,
+    params
+  );
+  const page = clampPager(pager, countRows[0].total);
+
+  const [rows] = await pool.query(
+    `SELECT sm.id, sm.medicine_id, m.name AS medicine_name, m.code AS medicine_code,
+            m.unit, sm.batch_id, b.batch_number, sm.type, sm.quantity_change,
+            sm.quantity_before, sm.quantity_after, sm.reason, sm.reference_type,
+            sm.reference_id, sm.created_at,
+            u.full_name AS staff_name,
+            CASE WHEN sm.reference_type = 'sale' THEN s.receipt_no
+                 WHEN sm.reference_type = 'purchase' THEN p.po_number
+                 ELSE NULL END AS reference_no
+     FROM stock_movements sm
+     JOIN medicines m ON m.id = sm.medicine_id
+     LEFT JOIN medicine_batches b ON b.id = sm.batch_id
+     LEFT JOIN users u ON u.id = sm.user_id
+     LEFT JOIN sales s ON sm.reference_type = 'sale' AND s.id = sm.reference_id
+     LEFT JOIN purchases p ON sm.reference_type = 'purchase' AND p.id = sm.reference_id
+     ${whereSql}
+     ORDER BY sm.id DESC
+     LIMIT ? OFFSET ?`,
+    [...params, page.limit, page.offset]
+  );
+
+  return pageResult(
+    rows.map((row) => ({ ...row, quantity_change: Number(row.quantity_change) })),
+    countRows[0].total,
+    page
+  );
+}
+
+/* Stock that arrives without a purchase invoice (a transfer, a gift, a
+   correction from a stock count that found more). */
+async function stockIn(input, user, ip) {
+  const medicineId = Number(input.medicine_id);
+  const quantity = Math.trunc(numberOr(input.quantity, 0));
+  const expiryDate = input.expiry_date;
+  const batchNumber = text(input.batch_number, 60) || `IN-${Date.now()}`;
+
+  if (!medicineId) throw new ApiError(400, 'Choose a medicine.', 'bad_request');
+  if (quantity <= 0) throw new ApiError(400, 'The quantity must be 1 or more.', 'bad_request');
+  if (!expiryDate) throw new ApiError(400, 'Give the expiry date.', 'bad_request');
+
+  return withTransaction(async (conn) => {
+    const [meds] = await conn.query('SELECT id, name, unit, purchase_cost, selling_price FROM medicines WHERE id = ?', [
+      medicineId,
+    ]);
+    if (meds.length === 0) throw new ApiError(404, 'Medicine not found.', 'not_found');
+
+    const before = await usableStock(conn, medicineId);
+
+    const [batch] = await conn.query(
+      `INSERT INTO medicine_batches
+        (medicine_id, batch_number, supplier_id, manufacture_date, expiry_date,
+         quantity_received, quantity_available, purchase_price, selling_price, status, received_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())
+       ON DUPLICATE KEY UPDATE
+         quantity_received = quantity_received + VALUES(quantity_received),
+         quantity_available = quantity_available + VALUES(quantity_available),
+         purchase_price = VALUES(purchase_price),
+         selling_price = VALUES(selling_price)`,
+      [
+        medicineId,
+        batchNumber,
+        input.supplier_id || null,
+        input.manufacture_date || null,
+        expiryDate,
+        quantity,
+        quantity,
+        numberOr(input.purchase_price, meds[0].purchase_cost),
+        numberOr(input.selling_price, meds[0].selling_price),
+      ]
+    );
+
+    let batchId = batch.insertId;
+    if (!batchId) {
+      const [rows] = await conn.query(
+        'SELECT id FROM medicine_batches WHERE medicine_id = ? AND batch_number = ?',
+        [medicineId, batchNumber]
+      );
+      batchId = rows[0].id;
+    }
+
+    const after = before + quantity;
+
+    await conn.query(
+      `INSERT INTO stock_movements
+        (medicine_id, batch_id, type, quantity_change, quantity_before, quantity_after,
+         reason, reference_type, reference_id, user_id)
+       VALUES (?, ?, 'purchase', ?, ?, ?, ?, 'stock_in', ?, ?)`,
+      [
+        medicineId,
+        batchId,
+        quantity,
+        before,
+        after,
+        text(input.reason, 255) || 'Stock received',
+        batchId,
+        user.id,
+      ]
+    );
+
+    await audit(conn, {
+      userId: user.id,
+      action: 'stock.in',
+      entity: 'medicines',
+      entityId: medicineId,
+      newValues: { quantity, before, after, batch_number: batchNumber, expiry_date: expiryDate },
+      ip,
+    });
+
+    return {
+      medicine_id: medicineId,
+      medicine_name: meds[0].name,
+      batch_id: batchId,
+      quantity,
+      previous_stock: before,
+      remaining_stock: after,
+      stock_status: after <= 0 ? 'out_of_stock' : 'in_stock',
+    };
+  });
+}
+
+/* A manual correction. A reason is required, and stock cannot go below zero. */
+async function adjust(input, user, ip) {
+  const medicineId = Number(input.medicine_id);
+  const change = Math.trunc(numberOr(input.quantity_change, 0));
+  const reason = text(input.reason, 255);
+
+  if (!medicineId) throw new ApiError(400, 'Choose a medicine.', 'bad_request');
+  if (!change) throw new ApiError(400, 'The quantity change cannot be zero.', 'bad_request');
+  if (!reason || reason.length < 5) {
+    throw new ApiError(400, 'Give a reason for the adjustment.', 'bad_request');
+  }
+
+  return withTransaction(async (conn) => {
+    const [meds] = await conn.query(
+      'SELECT id, name, min_stock_level FROM medicines WHERE id = ? FOR UPDATE',
+      [medicineId]
+    );
+    if (meds.length === 0) throw new ApiError(404, 'Medicine not found.', 'not_found');
+
+    const before = await usableStock(conn, medicineId);
+    const after = before + change;
+    if (after < 0) {
+      throw new ApiError(
+        409,
+        `The stock cannot go below zero. Available: ${before}.`,
+        'insufficient_stock'
+      );
+    }
+
+    let batchId = input.batch_id ? Number(input.batch_id) : null;
+
+    if (change > 0) {
+      if (!batchId) {
+        const expiry = input.expiry_date;
+        if (!expiry) throw new ApiError(400, 'Give the expiry date for added stock.', 'bad_request');
+        const [batch] = await conn.query(
+          `INSERT INTO medicine_batches
+            (medicine_id, batch_number, expiry_date, quantity_received, quantity_available,
+             purchase_price, selling_price, status, received_at)
+           VALUES (?, ?, ?, ?, ?, 0, 0, 'active', NOW())`,
+          [medicineId, text(input.batch_number, 60) || `ADJ-${Date.now()}`, expiry, change, change]
+        );
+        batchId = batch.insertId;
+      } else {
+        const [res] = await conn.query(
+          `UPDATE medicine_batches
+           SET quantity_available = quantity_available + ?, quantity_received = quantity_received + ?
+           WHERE id = ? AND medicine_id = ?`,
+          [change, change, batchId, medicineId]
+        );
+        if (res.affectedRows === 0) throw new ApiError(404, 'Batch not found for this medicine.', 'not_found');
+      }
+    } else {
+      let toRemove = -change;
+      if (batchId) {
+        const [res] = await conn.query(
+          'UPDATE medicine_batches SET quantity_available = quantity_available - ? WHERE id = ? AND medicine_id = ? AND quantity_available >= ?',
+          [toRemove, batchId, medicineId, toRemove]
+        );
+        if (res.affectedRows === 0) {
+          throw new ApiError(409, 'That batch does not have enough stock.', 'insufficient_stock');
+        }
+      } else {
+        const [batches] = await conn.query(
+          `SELECT id, quantity_available FROM medicine_batches
+           WHERE medicine_id = ? AND status = 'active' AND expiry_date >= CURDATE()
+             AND quantity_available > 0
+           ORDER BY expiry_date ASC, id ASC FOR UPDATE`,
+          [medicineId]
+        );
+        for (const row of batches) {
+          if (toRemove <= 0) break;
+          const take = Math.min(Number(row.quantity_available), toRemove);
+          await conn.query('UPDATE medicine_batches SET quantity_available = quantity_available - ? WHERE id = ?', [
+            take,
+            row.id,
+          ]);
+          toRemove -= take;
+          batchId = batchId || row.id;
+        }
+        if (toRemove > 0) {
+          throw new ApiError(409, `The stock cannot go below zero. Available: ${before}.`, 'insufficient_stock');
+        }
+      }
+    }
+
+    await conn.query(
+      `INSERT INTO stock_movements
+        (medicine_id, batch_id, type, quantity_change, quantity_before, quantity_after,
+         reason, reference_type, reference_id, user_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'adjustment', NULL, ?)`,
+      [medicineId, batchId, change < 0 ? 'disposal' : 'adjustment', change, before, after, reason, user.id]
+    );
+
+    await audit(conn, {
+      userId: user.id,
+      action: 'stock.adjust',
+      entity: 'medicines',
+      entityId: medicineId,
+      oldValues: { quantity: before },
+      newValues: { quantity: after, change, reason },
+      ip,
+    });
+
+    return {
+      medicine_id: medicineId,
+      medicine_name: meds[0].name,
+      quantity_change: change,
+      previous_stock: before,
+      remaining_stock: after,
+      batch_id: batchId,
+      stock_status:
+        after <= 0 ? 'out_of_stock' : after <= Number(meds[0].min_stock_level) ? 'low_stock' : 'in_stock',
+    };
+  });
+}
+
+async function alertSettings() {
+  const [rows] = await pool.query('SELECT expiry_alert_days FROM pharmacy_settings WHERE id = 1');
+  return { expiryAlertDays: rows.length ? Number(rows[0].expiry_alert_days) : 90 };
+}
+
+/* Everything the dashboard needs to warn staff. It is computed from the
+   current rows, so no manual stock edit is needed to make it appear. */
+async function alerts() {
+  const { expiryAlertDays } = await alertSettings();
+
+  const [lowStock] = await pool.query(
+    `SELECT m.id, m.code, m.name, m.unit, m.min_stock_level,
+            COALESCE(st.qty, 0) AS quantity
+     FROM medicines m
+     LEFT JOIN (
+       SELECT medicine_id, SUM(quantity_available) AS qty
+       FROM medicine_batches
+       WHERE status = 'active' AND expiry_date >= CURDATE()
+       GROUP BY medicine_id
+     ) st ON st.medicine_id = m.id
+     WHERE m.is_active = 1
+       AND COALESCE(st.qty, 0) > 0
+       AND COALESCE(st.qty, 0) <= m.min_stock_level
+     ORDER BY quantity ASC, m.name ASC`
+  );
+
+  const [outOfStock] = await pool.query(
+    `SELECT m.id, m.code, m.name, m.unit, m.min_stock_level,
+            COALESCE(st.qty, 0) AS quantity
+     FROM medicines m
+     LEFT JOIN (
+       SELECT medicine_id, SUM(quantity_available) AS qty
+       FROM medicine_batches
+       WHERE status = 'active' AND expiry_date >= CURDATE()
+       GROUP BY medicine_id
+     ) st ON st.medicine_id = m.id
+     WHERE m.is_active = 1 AND COALESCE(st.qty, 0) = 0
+     ORDER BY m.name ASC`
+  );
+
+  const [expired] = await pool.query(
+    `SELECT b.id AS batch_id, b.batch_number, b.expiry_date, b.quantity_available,
+            m.id AS medicine_id, m.code, m.name, m.unit,
+            DATEDIFF(b.expiry_date, CURDATE()) AS days_to_expiry
+     FROM medicine_batches b
+     JOIN medicines m ON m.id = b.medicine_id
+     WHERE b.status = 'active' AND b.expiry_date < CURDATE() AND b.quantity_available > 0
+     ORDER BY b.expiry_date ASC`
+  );
+
+  const [expiring] = await pool.query(
+    `SELECT b.id AS batch_id, b.batch_number, b.expiry_date, b.quantity_available,
+            m.id AS medicine_id, m.code, m.name, m.unit,
+            DATEDIFF(b.expiry_date, CURDATE()) AS days_to_expiry
+     FROM medicine_batches b
+     JOIN medicines m ON m.id = b.medicine_id
+     WHERE b.status = 'active' AND b.quantity_available > 0
+       AND b.expiry_date >= CURDATE()
+       AND b.expiry_date <= DATE_ADD(CURDATE(), INTERVAL ? DAY)
+     ORDER BY b.expiry_date ASC`,
+    [expiryAlertDays]
+  );
+
+  return {
+    expiry_alert_days: expiryAlertDays,
+    counts: {
+      low_stock: lowStock.length,
+      out_of_stock: outOfStock.length,
+      expired: expired.length,
+      expiring: expiring.length,
+    },
+    low_stock: lowStock,
+    out_of_stock: outOfStock,
+    expired,
+    expiring,
+  };
+}
+
+async function valuation() {
+  const [rows] = await pool.query(
+    `SELECT c.id AS category_id, COALESCE(c.name, 'Uncategorised') AS category,
+            COUNT(DISTINCT m.id) AS medicine_count,
+            COALESCE(SUM(b.quantity_available), 0) AS quantity,
+            COALESCE(SUM(b.quantity_available * b.purchase_price), 0) AS cost_value,
+            COALESCE(SUM(b.quantity_available * COALESCE(NULLIF(b.selling_price, 0), m.selling_price)), 0) AS retail_value
+     FROM medicine_batches b
+     JOIN medicines m ON m.id = b.medicine_id
+     LEFT JOIN categories c ON c.id = m.category_id
+     WHERE b.status = 'active' AND b.expiry_date >= CURDATE()
+     GROUP BY c.id, c.name
+     ORDER BY category ASC`
+  );
+
+  const totals = rows.reduce(
+    (sum, row) => ({
+      quantity: sum.quantity + Number(row.quantity),
+      cost_value: sum.cost_value + Number(row.cost_value),
+      retail_value: sum.retail_value + Number(row.retail_value),
+    }),
+    { quantity: 0, cost_value: 0, retail_value: 0 }
+  );
+
+  return { categories: rows, totals };
+}
+
+module.exports = { movements, stockIn, adjust, alerts, valuation, usableStock };

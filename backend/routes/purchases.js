@@ -1,0 +1,29 @@
+const express = require('express');
+const { body, param } = require('express-validator');
+const { requirePermission } = require('../middleware/permissions');
+const { handleValidation } = require('../middleware/validate');
+const controller = require('../controllers/purchaseController');
+
+const router = express.Router();
+
+router.get('/', requirePermission('purchases.view'), controller.listPurchases);
+router.get('/:id', requirePermission('purchases.view'), param('id').isInt({ min: 1 }), handleValidation, controller.getPurchase);
+
+router.post(
+  '/',
+  requirePermission('purchases.manage'),
+  body('supplier_id').isInt({ min: 1 }).withMessage('Choose a supplier.'),
+  body('supplier_invoice_no').optional({ values: 'falsy' }).trim().isLength({ max: 80 }),
+  body('order_date').optional({ values: 'falsy' }).isISO8601(),
+  body('items').isArray({ min: 1 }).withMessage('Add at least one item.'),
+  body('items.*.medicine_id').isInt({ min: 1 }).withMessage('A medicine is not valid.'),
+  body('items.*.quantity').isInt({ min: 1 }).withMessage('The quantity must be 1 or more.'),
+  body('items.*.expiry_date').isISO8601().withMessage('Give a valid expiry date for each item.'),
+  body('items.*.batch_number').optional({ values: 'falsy' }).trim().isLength({ max: 60 }),
+  body('items.*.purchase_price').optional({ values: 'falsy' }).isFloat({ min: 0 }),
+  body('items.*.selling_price').optional({ values: 'falsy' }).isFloat({ min: 0 }),
+  handleValidation,
+  controller.createPurchase
+);
+
+module.exports = router;

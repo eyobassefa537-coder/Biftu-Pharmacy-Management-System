@@ -153,6 +153,8 @@ Current migrations:
 | `001_initial_schema.sql` | All tables, keys, indexes and checks. |
 | `002_roles_and_permissions.sql` | 4 roles, 22 permissions, the role-permission matrix. |
 | `003_pharmacy_settings.sql` | The single settings row for Biftu Pharmacy. |
+| `004_medicine_code_and_sale_key.sql` | `medicines.code` unique key; `sales.client_reference` unique key for duplicate-sale protection. |
+| `005_returns_and_refunds.sql` | `returns.client_reference` and `returns.refund_reference`; the `refunds` money ledger; the `returns.view` permission. |
 
 Rules to keep:
 

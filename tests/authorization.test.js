@@ -60,9 +60,9 @@ test('the permission matrix matches the seed', async () => {
   );
   const counts = Object.fromEntries(rows.map((row) => [row.role, Number(row.total)]));
 
-  assert.equal(counts.owner, 22);
-  assert.equal(counts.pharmacist, 17);
-  assert.equal(counts.cashier, 4);
+  assert.equal(counts.owner, 23);
+  assert.equal(counts.pharmacist, 18);
+  assert.equal(counts.cashier, 5);
   assert.equal(counts.inventory_manager, 12);
 });
 
@@ -91,5 +91,11 @@ test('the me route returns the permission codes of the role', async () => {
   const res = await client.get('/api/auth/me');
 
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body.permissions.sort(), ['medicines.view', 'notifications.view', 'sales.create', 'sales.view']);
+  assert.deepEqual(res.body.permissions.sort(), [
+    'medicines.view',
+    'notifications.view',
+    'returns.view',
+    'sales.create',
+    'sales.view',
+  ]);
 });

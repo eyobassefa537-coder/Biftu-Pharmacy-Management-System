@@ -101,6 +101,14 @@ function createApp() {
   /* 7. API routes */
   app.use('/api/auth', require('./routes/auth'));
   app.use('/api/customer/auth', require('./routes/customerAuth'));
+  app.use('/api/medicines', require('./routes/medicines'));
+  app.use('/api/inventory', require('./routes/inventory'));
+  app.use('/api/sales', require('./routes/sales'));
+  app.use('/api/returns', require('./routes/returns'));
+  app.use('/api/purchases', require('./routes/purchases'));
+  app.use('/api/suppliers', require('./routes/suppliers'));
+  app.use('/api/reports', require('./routes/reports'));
+  app.use('/api/notifications', require('./routes/notifications'));
 
   /* 8. Unknown API route */
   app.use('/api', (req, res) => {

@@ -147,6 +147,37 @@ function createApp() {
     requireStaffPage
   );
 
+  /* Customer pages use the customer session only. A staff cookie cannot open
+     them, and an expired customer session goes back to the customer sign-in. */
+  async function requireCustomerPage(req, res, next) {
+    if (!req.session || !req.session.customer) {
+      return res.redirect('/customer-signin.html');
+    }
+
+    let customer;
+    try {
+      const [rows] = await pool.query(
+        'SELECT id, is_active FROM customers WHERE id = ?',
+        [req.session.customer.id]
+      );
+      customer = rows[0];
+    } catch (err) {
+      return next(err);
+    }
+
+    if (!customer || !customer.is_active) {
+      return req.session.destroy(() => res.redirect('/customer-signin.html'));
+    }
+
+    return next();
+  }
+
+  app.get(
+    ['/customer-dashboard', '/customer-dashboard.html'],
+    sessions.customerSession,
+    requireCustomerPage
+  );
+
   /* 10. Static frontend files */
   const frontendDir = path.join(__dirname, '..', 'frontend');
   app.use(express.static(frontendDir, { extensions: ['html'] }));

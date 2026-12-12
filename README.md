@@ -85,9 +85,11 @@ All visible page text is in `frontend/js/content.js`. Change the text there.
 - [x] Supplier and purchase management
 - [x] Returns and refunds
 - [x] API documentation and code review
+- [x] Customer portal (sign in, sign up, account page)
 - [ ] Staff account management
 - [ ] System settings screens
-- [ ] Customer accounts, credit and supplier payments
+- [ ] Customer credit and supplier payments
+- [ ] Online ordering and checkout
 - [ ] Automated browser tests
 
 ## Author

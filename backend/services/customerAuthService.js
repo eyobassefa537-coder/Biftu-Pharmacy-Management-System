@@ -32,7 +32,7 @@ async function register({ fullName, phone, password }) {
   const normalized = normalizePhone(phone);
   if (!normalized) throw new ApiError(422, 'Enter a valid Ethiopian phone number.', 'invalid_phone');
 
-  const problem = passwordProblem(password);
+  const problem = passwordProblem(password, 10);
   if (problem) throw new ApiError(422, problem, 'weak_password');
 
   const [existing] = await pool.query('SELECT id FROM customers WHERE phone = ?', [normalized]);

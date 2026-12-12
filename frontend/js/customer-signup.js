@@ -36,8 +36,8 @@
       showError('Enter your phone number.');
       return;
     }
-    if (password.length < 8) {
-      showError('The password must have at least 8 characters.');
+    if (password.length < 10) {
+      showError('The password must have at least 10 characters.');
       return;
     }
     if (password !== confirmPassword) {

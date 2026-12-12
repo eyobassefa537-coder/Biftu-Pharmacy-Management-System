@@ -8,9 +8,9 @@ const MAX_LENGTH = 100;
    login takes about the same time as a known username with a wrong password. */
 const DUMMY_HASH = bcrypt.hashSync('biftu-timing-equalizer', COST);
 
-function passwordProblem(password) {
+function passwordProblem(password, minLength = MIN_LENGTH) {
   if (typeof password !== 'string') return 'Password is required.';
-  if (password.length < MIN_LENGTH) return `Password must have at least ${MIN_LENGTH} characters.`;
+  if (password.length < minLength) return `Password must have at least ${minLength} characters.`;
   if (password.length > MAX_LENGTH) return `Password must have at most ${MAX_LENGTH} characters.`;
   return null;
 }

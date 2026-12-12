@@ -31,7 +31,12 @@ function makeStore(pool, tableName) {
 function buildSessions(options) {
   const { pool, isProduction } = options;
   const secret = process.env.SESSION_SECRET;
-  const customerSecret = process.env.CUSTOMER_SESSION_SECRET || (secret ? `${secret}:customer` : null);
+  const configuredCustomerSecret = process.env.CUSTOMER_SESSION_SECRET;
+  const customerSecret = configuredCustomerSecret || (secret ? `${secret}:customer` : null);
+
+  if (isProduction && configuredCustomerSecret && configuredCustomerSecret.length < 32) {
+    throw new Error('CUSTOMER_SESSION_SECRET must be at least 32 characters in production.');
+  }
 
   if (isProduction && (!secret || secret.length < 32)) {
     throw new Error('SESSION_SECRET must be set and at least 32 characters in production.');

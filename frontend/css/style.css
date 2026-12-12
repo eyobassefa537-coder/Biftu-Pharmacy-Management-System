@@ -582,3 +582,25 @@ table.data.compact td, table.data.compact th { padding: 9px 12px; }
   .pager, .report-toolbar, .toolbar, .btn-row, .tbl-actions { display: none !important; }
   table.data thead th { background: #fff; }
 }
+
+/* ---------- Customer portal on the public homepage ---------- */
+.customer-portal {
+  margin-top: 20px;
+  padding: 16px;
+  border: 1px solid #cfe0d9;
+  border-radius: 12px;
+  background: var(--green-100);
+}
+.customer-portal-title {
+  font-weight: 650;
+  color: var(--green-800);
+  margin-bottom: 4px;
+}
+.customer-portal-actions .btn {
+  min-width: 150px;
+}
+@media (max-width: 680px) {
+  .customer-portal-actions .btn {
+    width: 100%;
+  }
+}

@@ -4,6 +4,7 @@ const { asyncHandler } = require('../utils/async');
 const { regenerate, save, destroy } = require('../utils/session');
 
 const limiter = createLoginLimiter({ max: 8, windowMs: 15 * 60 * 1000 });
+const registrationLimiter = createLoginLimiter({ max: 10, windowMs: 15 * 60 * 1000 });
 
 function loginKey(req, phone) {
   return `${req.ip}|${String(phone || '').toLowerCase()}`;
@@ -57,8 +58,23 @@ const logout = asyncHandler(async (req, res) => {
   res.status(204).end();
 });
 
-function resetLimiter() {
-  limiter.reset();
+function registrationRateLimit(req, res, next) {
+  const key = `register:${req.ip}`;
+
+  if (registrationLimiter.isBlocked(key)) {
+    const minutes = Math.round(registrationLimiter.windowMs / 60000);
+    return res.status(429).json({
+      message: `Too many registration attempts. Try again in ${minutes} minutes.`,
+    });
+  }
+
+  registrationLimiter.failure(key);
+  return next();
 }
 
-module.exports = { register, login, me, logout, resetLimiter };
+function resetLimiter() {
+  limiter.reset();
+  registrationLimiter.reset();
+}
+
+module.exports = { register, login, me, logout, resetLimiter, registrationRateLimit };

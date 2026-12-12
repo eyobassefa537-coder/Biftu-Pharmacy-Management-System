@@ -3,17 +3,19 @@ const { body } = require('express-validator');
 const { handleValidation } = require('../middleware/validate');
 const { requireCustomer } = require('../middleware/permissions');
 const controller = require('../controllers/customerAuthController');
+const { registrationRateLimit } = controller;
 
 const router = express.Router();
 
 router.post(
   '/register',
+  registrationRateLimit,
   body('full_name').trim().isLength({ min: 2, max: 120 }).withMessage('Enter your full name.'),
   body('phone')
     .isString()
     .withMessage('Enter your phone number.')
     .customSanitizer((value) => String(value || '').trim()),
-  body('password').isString().isLength({ min: 8, max: 100 }).withMessage('The password must have 8 to 100 characters.'),
+  body('password').isString().isLength({ min: 10, max: 100 }).withMessage('The password must have 10 to 100 characters.'),
   handleValidation,
   controller.register
 );

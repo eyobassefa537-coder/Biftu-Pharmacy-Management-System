@@ -4,6 +4,7 @@
  */
 const crypto = require('crypto');
 const { pool } = require('../config/db');
+const medicineImage = require('./medicineImageService');
 const { pageParams, clampPager, likeTerm, pageResult, withTransaction, audit } = require('../utils/query');
 const { ApiError } = require('../utils/errors');
 
@@ -26,6 +27,7 @@ const STOCK_FILTERS = {
 
 const LIST_SELECT = `
   SELECT m.id, m.code, m.name, m.generic_name, m.brand_name,
+         m.image_url,
          m.dosage_form, m.strength, m.unit, m.barcode, m.description,
          m.prescription_type, m.requires_prescription,
          m.selling_price, m.purchase_cost, m.min_stock_level,
@@ -62,6 +64,7 @@ function stockStatus(quantity, minLevel) {
 function decorate(row) {
   return {
     ...row,
+    image_url: medicineImage.imageFor(row),
     stock_quantity: Number(row.stock_quantity) || 0,
     expired_quantity: Number(row.expired_quantity) || 0,
     stock_status: stockStatus(row.stock_quantity, row.min_stock_level),
@@ -153,9 +156,19 @@ function numberOr(value, fallback = 0) {
   return Number.isFinite(n) ? n : fallback;
 }
 
+async function ensureReference(conn, table, id, label) {
+  if (id === null || id === undefined || id === '') return;
+  const [rows] = await conn.query(`SELECT id FROM ${table} WHERE id = ?`, [id]);
+  if (rows.length === 0) {
+    throw new ApiError(400, `The ${label} does not exist.`, 'bad_request');
+  }
+}
+
 async function create(input, user, ip) {
   const id = await withTransaction(async (conn) => {
     const code = cleanText(input.code, 40);
+    await ensureReference(conn, 'categories', input.category_id, 'category');
+    await ensureReference(conn, 'manufacturers', input.manufacturer_id, 'manufacturer');
     const name = cleanText(input.name, 150);
     if (!name) throw new ApiError(400, 'The medicine name is required.', 'bad_request');
 
@@ -166,10 +179,10 @@ async function create(input, user, ip) {
     const [result] = await conn.query(
       `INSERT INTO medicines
         (code, name, generic_name, brand_name, category_id, manufacturer_id,
-         dosage_form, strength, unit, barcode, description, prescription_type,
+         dosage_form, strength, unit, barcode, description, image_url, prescription_type,
          selling_price, purchase_cost, min_stock_level, storage_instructions,
          requires_prescription, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         tempCode,
         name,
@@ -182,6 +195,7 @@ async function create(input, user, ip) {
         cleanText(input.unit, 30) || 'Tablet',
         cleanText(input.barcode, 60),
         cleanText(input.description, 500),
+        cleanText(input.image_url, 500),
         ['otc', 'prescription', 'controlled'].includes(input.prescription_type)
           ? input.prescription_type
           : 'otc',
@@ -243,11 +257,24 @@ async function create(input, user, ip) {
     return result.insertId;
   });
 
-  return getById(id);
+  /* New medicines get their picture at once: a real photo when one matches,
+     otherwise a label card for this medicine. */
+  const saved = await getById(id);
+  const given = cleanText(input.image_url, 500);
+  const image = given || medicineImage.storedImageFor(saved);
+  if (image && image !== saved.image_url) {
+    await pool.query('UPDATE medicines SET image_url = ? WHERE id = ?', [image, id]);
+    saved.image_url = image;
+  }
+
+  return saved;
 }
 
 async function update(id, input, user, ip) {
   const before = await getById(id);
+
+  await ensureReference(pool, 'categories', input.category_id, 'category');
+  await ensureReference(pool, 'manufacturers', input.manufacturer_id, 'manufacturer');
 
   const name = cleanText(input.name, 150);
   if (!name) throw new ApiError(400, 'The medicine name is required.', 'bad_request');
@@ -255,7 +282,7 @@ async function update(id, input, user, ip) {
   await pool.query(
     `UPDATE medicines SET
        name = ?, generic_name = ?, brand_name = ?, category_id = ?, manufacturer_id = ?,
-       dosage_form = ?, strength = ?, unit = ?, barcode = ?, description = ?,
+       dosage_form = ?, strength = ?, unit = ?, barcode = ?, description = ?, image_url = ?,
        prescription_type = ?, selling_price = ?, purchase_cost = ?, min_stock_level = ?,
        storage_instructions = ?, requires_prescription = ?, is_active = ?
      WHERE id = ?`,
@@ -270,6 +297,7 @@ async function update(id, input, user, ip) {
       cleanText(input.unit, 30) || 'Tablet',
       cleanText(input.barcode, 60),
       cleanText(input.description, 500),
+      cleanText(input.image_url, 500),
       ['otc', 'prescription', 'controlled'].includes(input.prescription_type)
         ? input.prescription_type
         : 'otc',
@@ -283,7 +311,16 @@ async function update(id, input, user, ip) {
     ]
   );
 
-  const after = await getById(id);
+  let after = await getById(id);
+
+  /* A changed name, strength or form changes the picture. A custom image
+     stays when the user gave one in this request. */
+  const given = cleanText(input.image_url, 500);
+  const image = given || medicineImage.storedImageFor(after);
+  if (image && image !== after.image_url) {
+    await pool.query('UPDATE medicines SET image_url = ? WHERE id = ?', [image, id]);
+    after = await getById(id);
+  }
 
   await withTransaction((conn) =>
     audit(conn, {
@@ -419,6 +456,44 @@ async function saveManufacturer(input, user, ip) {
   return { id, name };
 }
 
+/*
+ * Give every medicine its image. Each row keeps a custom local photo; every
+ * other row gets the correct photo or its own generated label card. An older
+ * label card is replaced as soon as a matching real photo exists.
+ */
+async function organizeImages(user, ip) {
+  const [rows] = await pool.query(
+    'SELECT id, name, generic_name, brand_name, strength, dosage_form, unit, image_url FROM medicines'
+  );
+  let updated = 0;
+  for (const row of rows) {
+    let image = row.image_url;
+    if (
+      !image ||
+      !medicineImage.isLocalImageUrl(image) ||
+      medicineImage.isGeneratedImageUrl(image)
+    ) {
+      image = medicineImage.storedImageFor(row);
+    }
+    if (image && image !== row.image_url) {
+      await pool.query('UPDATE medicines SET image_url = ? WHERE id = ?', [image, row.id]);
+      updated += 1;
+    }
+  }
+
+  await withTransaction((conn) =>
+    audit(conn, {
+      userId: user.id,
+      action: 'medicine.images.organize',
+      entity: 'medicines',
+      newValues: { updated, total: rows.length },
+      ip,
+    })
+  );
+
+  return { updated, total: rows.length, with_image: rows.length };
+}
+
 module.exports = {
   list,
   getById,
@@ -430,4 +505,5 @@ module.exports = {
   manufacturers,
   saveManufacturer,
   stockStatus,
+  organizeImages,
 };

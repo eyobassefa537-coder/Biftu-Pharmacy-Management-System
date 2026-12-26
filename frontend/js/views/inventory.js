@@ -5,6 +5,11 @@
 
   var cache = { medicines: [] };
 
+  function newReference() {
+    if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
+    return 'ref-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+  }
+
   async function medicineOptions() {
     if (cache.medicines.length === 0) {
       var res = await UI.api('/api/medicines?limit=100&active=1&sort=name');
@@ -43,6 +48,7 @@
 
         if (medicineId) modal.querySelector('#si-med').value = String(medicineId);
 
+        var reference = newReference();
         var errorBox = modal.querySelector('#si-error');
         modal.querySelector('[data-act="cancel"]').addEventListener('click', UI.closeModal);
         modal.querySelector('[data-act="save"]').addEventListener('click', async function () {
@@ -60,6 +66,7 @@
                 purchase_price: modal.querySelector('#si-cost').value || 0,
                 selling_price: modal.querySelector('#si-price').value || 0,
                 reason: modal.querySelector('#si-reason').value,
+                client_reference: reference,
               },
             });
             cache.medicines = [];
@@ -106,6 +113,7 @@
       return;
     }
 
+    var reference = newReference();
     var errorBox = modal.querySelector('#aj-error');
     modal.querySelector('[data-act="cancel"]').addEventListener('click', UI.closeModal);
     modal.querySelector('[data-act="save"]').addEventListener('click', async function () {
@@ -121,6 +129,7 @@
             quantity_change: direction === 'add' ? quantity : -quantity,
             expiry_date: modal.querySelector('#aj-exp').value || null,
             reason: modal.querySelector('#aj-reason').value,
+            client_reference: reference,
           },
         });
         cache.medicines = [];

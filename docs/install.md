@@ -53,9 +53,9 @@ Then open `backend/.env` in an editor and set every value.
 | `DB_USER` | `biftu_app` |
 | `DB_PASSWORD` | the same password you gave the MySQL user |
 | `DB_NAME` | `biftu_pharmacy` |
-| `ADMIN_USERNAME` | the first owner login name |
-| `ADMIN_PASSWORD` | the first owner password, at least 8 characters |
-| `ADMIN_FULL_NAME` | the owner's real name |
+| `ADMIN_USERNAME` | the first owner login name (optional, for `npm run db:seed`) |
+| `ADMIN_PASSWORD` | the first owner password, at least 10 characters (optional) |
+| `ADMIN_FULL_NAME` | the owner's real name (optional) |
 
 Make strong random values with Node:
 
@@ -64,6 +64,9 @@ node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
 ```
 
 Run it once for `SESSION_SECRET`, once for `DB_PASSWORD`, and once for `ADMIN_PASSWORD`.
+
+There is no default password in this project. You can leave `ADMIN_PASSWORD`
+empty and create the first owner on the setup page instead (section 7).
 
 Rules for `.env`:
 
@@ -210,25 +213,24 @@ npm run db:migrate
 npm run db:status
 ```
 
-Expected: three applied files.
+Expected: every file in `backend/database/migrations/` is `applied`, and the
+summary line shows `0 pending`.
 
-```
-applied  001_initial_schema.sql
-applied  002_roles_and_permissions.sql
-applied  003_pharmacy_settings.sql
-```
-
-The script in section 4 creates `biftu_pharmacy`. The runner then adds 25 tables: 22 business tables, two session tables (`sessions`, `customer_sessions`), and the `schema_migrations` table.
+The script in section 4 creates `biftu_pharmacy`. The runner then adds the
+business tables, the two session tables (`sessions`, `customer_sessions`) and
+the `schema_migrations` table.
 
 ## 7. Create the owner account
 
-The script in section 4 already does this step.
+The script in section 4 already does this step when `ADMIN_PASSWORD` is set.
+The seed has no default password: with an empty `ADMIN_PASSWORD` it creates
+nothing and points to the setup page.
 
 ```bash
 npm run db:seed
 ```
 
-Expected:
+Expected when `ADMIN_PASSWORD` is set:
 
 ```
 Admin account created.
@@ -236,9 +238,23 @@ Admin account created.
   Role:     owner
 ```
 
-The seed creates one account and no business records. It is safe to run again: it does nothing when the username already exists.
+The seed creates one account and no business records. It is safe to run again:
+it does nothing when an active owner already exists. The seed marks the account
+so it must change the password after the first sign-in.
 
-The seed marks the account so it must change the password after the first sign-in.
+### First owner setup page
+
+When no active owner account exists, open `http://127.0.0.1:4000/setup.html`.
+The sign-in page also sends you there. You enter your own full name, username
+and a password of at least 10 characters. The server
+
+- stores only a bcrypt hash of the password (cost 12),
+- gives the account the `owner` role,
+- writes an audit log record,
+- refuses a second owner and any duplicate username.
+
+The page stops working as soon as one active owner exists, so it cannot be used
+later to add another owner.
 
 ## 8. Start the server
 
@@ -254,7 +270,28 @@ In the `backend` folder, `npm start` starts only the server. It stops with a
 clear message when the database does not answer. Start the development
 database first in that case.
 
-Open `http://localhost:4000`.
+### Windows start and stop files
+
+Double-click these files in the project folder. They do not need a terminal.
+
+| File | What it does |
+| --- | --- |
+| `Start Biftu Pharmacy.cmd` | starts the database and the server, waits for the health check, then opens Chrome at `http://127.0.0.1:4000` |
+| `Stop Biftu Pharmacy.cmd` | stops the server on port 4000, then the development database |
+
+The same steps from a terminal:
+
+```bash
+npm run start:windows
+npm run stop:windows
+```
+
+The scripts are `scripts/start-biftu.ps1` and `scripts/stop-biftu.ps1`. They
+keep the server in a minimized window named `Biftu Pharmacy`. If the app does
+not start, open that window to read the error, and read
+`.localdb/mysqld.log` for the database.
+
+Open `http://127.0.0.1:4000` in Chrome.
 
 A staff member with `must_change_password` set can open only the password page.
 The server reads the flag from the `users` table on every page request and on
@@ -299,7 +336,9 @@ bash scripts/dev-db.sh backup biftu_pharmacy_test
 ```
 
 Each backup is a plain `.sql` file in `.localdb/backups/`, with the database name
-and a timestamp. The folder is not in Git, and the files contain no passwords.
+and a timestamp. Next to it is a `_uploads.tar.gz` archive that holds the bank
+transfer proof files from `backend/uploads`. The folder is not in Git, and the
+files contain no passwords.
 On Windows the folder is inside your user profile, and the files are as private
 as your Windows account. On Linux and macOS the backup command also sets the
 folder and file permissions to the owner only.
@@ -320,7 +359,8 @@ How it protects the backups:
 | One run at a time | a lock folder `.localdb/backup.lock` stops a second run |
 | One backup per day | a second run the same day does nothing |
 | Database down | the script starts it; if it does not start, the run stops and adds the reason to the log |
-| Incomplete dump | the dump goes to a `.part` file and gets its real name only after the header, the end marker and the size pass |
+| Incomplete dump | the dump and the proof archive go to `.part` files and get their real names only after the checks pass |
+| Proof files | the archive is verified with `scripts/backup-proofs.sh verify`; a bad archive stops the backup |
 | Access | files are owner-only (`chmod 600`), the folder is `700`, and `.localdb/` is not in Git |
 
 `npm start` also runs the daily backup once before the server starts. The
@@ -354,7 +394,10 @@ bash scripts/dev-db.sh restore .localdb/backups/biftu_pharmacy_test_20261211-101
 
 The restore command accepts only the two development databases and only files in
 `.localdb/backups/`. A restore replaces the tables in the target database. Test a
-restore on `biftu_pharmacy_test` first.
+restore on `biftu_pharmacy_test` first: make a backup of `biftu_pharmacy`, load it
+into `biftu_pharmacy_test`, and check that the row counts in `users` and the
+business tables match. The full test suite also resets `biftu_pharmacy_test`, so
+a test database restore never touches real records.
 
 ### Restore by hand
 
@@ -392,7 +435,8 @@ this command on the production database without a fresh backup.
 ## 11. Security checklist before production
 
 - [ ] `SESSION_SECRET` is long, random and different from the local one.
-- [ ] `ADMIN_PASSWORD` is not the default and was changed at first sign-in.
+- [ ] The owner password was chosen by the owner, not copied from a file.
+- [ ] The first owner was made on the setup page or with a strong `ADMIN_PASSWORD`.
 - [ ] `NODE_ENV=production`.
 - [ ] The app user has rights on `biftu_pharmacy` and `biftu_pharmacy_test` only.
 - [ ] `.env` is not in Git.

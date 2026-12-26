@@ -15,6 +15,12 @@ router.post(
   body('items.*.medicine_id').isInt({ min: 1 }).withMessage('A medicine is not valid.'),
   body('items.*.quantity').isInt({ min: 1, max: 100000 }).withMessage('The quantity must be 1 or more.'),
   body('discount').optional({ values: 'falsy' }).isFloat({ min: 0 }).withMessage('The discount must be 0 or more.'),
+  body('note')
+    .optional({ values: 'falsy' })
+    .isString()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('The sale note can have at most 500 characters.'),
   body('payment_method')
     .optional({ values: 'falsy' })
     .isIn(['cash', 'telebirr', 'cbe_birr', 'bank_transfer', 'card']),

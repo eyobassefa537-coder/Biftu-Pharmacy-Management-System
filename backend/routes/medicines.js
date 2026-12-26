@@ -6,6 +6,10 @@ const controller = require('../controllers/medicineController');
 
 const router = express.Router();
 
+/* Only a file in this project is accepted. A remote address is refused, so an
+   image can never come from another site and the policy stays "self". */
+const LOCAL_IMAGE_PATH = /^\/images\/medicines\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\.(?:svg|jpg|jpeg|png|webp)$/i;
+
 const medicineRules = [
   body('name').trim().isLength({ min: 2, max: 150 }).withMessage('The medicine name is required.'),
   body('code').optional({ values: 'falsy' }).trim().isLength({ max: 40 }),
@@ -16,6 +20,12 @@ const medicineRules = [
   body('unit').optional({ values: 'falsy' }).trim().isLength({ max: 30 }),
   body('barcode').optional({ values: 'falsy' }).trim().isLength({ max: 60 }),
   body('description').optional({ values: 'falsy' }).trim().isLength({ max: 500 }),
+  body('image_url')
+    .optional({ values: 'falsy' })
+    .trim()
+    .isLength({ max: 500 })
+    .matches(LOCAL_IMAGE_PATH)
+    .withMessage('The image must be a local file that starts with /images/medicines/.'),
   body('selling_price').isFloat({ min: 0 }).withMessage('The selling price must be 0 or more.'),
   body('purchase_cost').optional({ values: 'falsy' }).isFloat({ min: 0 }),
   body('min_stock_level').optional({ values: 'falsy' }).isInt({ min: 0 }),
@@ -47,6 +57,7 @@ router.post(
   controller.saveManufacturer
 );
 
+router.post('/images/organize', requirePermission('medicines.manage'), controller.organizeImages);
 router.get('/:id', requirePermission('medicines.view'), idRule, handleValidation, controller.get);
 router.post('/', requirePermission('medicines.manage'), medicineRules, handleValidation, controller.create);
 router.put('/:id', requirePermission('medicines.manage'), idRule, medicineRules, handleValidation, controller.update);

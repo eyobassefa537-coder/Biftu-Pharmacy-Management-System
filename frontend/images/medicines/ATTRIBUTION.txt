@@ -1,0 +1,20 @@
+Medicine images in this folder
+
+Every photo was made for this project as a demo product image. No
+third-party photo is used and no brand is shown.
+
+- The file name is the matching rule. A photo is used only when its name
+  agrees with the medicine name (or brand), the strength and the dosage
+  form, for example:
+    paracetamol-500-mg-tablet.jpg
+    amoxicillin-250-mg-capsule.jpg
+    paracetamol-syrup-120-mg-5-ml-syrup.jpg
+  Add a new photo with the same rule and it is matched automatically.
+
+- All 26 demo medicines have a product photo in this folder.
+
+- generated/*.svg
+  A label card drawn by backend/services/medicineImageService.js is used
+  only when a medicine has no matching photo. They contain the medicine
+  name, strength and form, and the Biftu Pharmacy name. The application
+  writes them again when they are deleted.

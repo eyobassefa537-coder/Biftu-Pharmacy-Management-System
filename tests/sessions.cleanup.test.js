@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const db = require('./helpers/db');
 const { start } = require('./helpers/app');
 const authController = require('../backend/controllers/authController');
+const customerController = require('../backend/controllers/customerAuthController');
 const { clean } = require('../backend/database/clean-sessions');
 
 let ctx;
@@ -20,6 +21,7 @@ test.after(async () => {
 test.beforeEach(async () => {
   await db.reset();
   authController.resetLimiter();
+  customerController.resetLimiter();
 });
 
 function future() {
@@ -66,10 +68,10 @@ test('cleanup removes expired and orphaned staff sessions and keeps the live one
 });
 
 test('cleanup keeps a live customer session and removes an orphaned one', async () => {
-  await db.createCustomer({ phone: '+251911111111' });
+  await db.createCustomer({ phone: '+251940000001' });
   const client = ctx.client();
   await client.post('/api/customer/auth/login', {
-    phone: '+251911111111',
+    phone: '+251940000001',
     password: 'Customer#1234',
   });
 

@@ -81,9 +81,9 @@ test('the session id changes after sign in', async () => {
 });
 
 test('password change needs the current password and the new policy', async () => {
-  await db.createStaff({ username: 'amina', password: 'Secret#1234' });
+  await db.createStaff({ username: 'amina', password: 'Secret#12345' });
   const client = ctx.client();
-  await client.post('/api/auth/login', { username: 'amina', password: 'Secret#1234' });
+  await client.post('/api/auth/login', { username: 'amina', password: 'Secret#12345' });
 
   const wrong = await client.put('/api/auth/password', {
     currentPassword: 'Nope#0000',
@@ -98,13 +98,13 @@ test('password change needs the current password and the new policy', async () =
   assert.equal(short.status, 422);
 
   const same = await client.put('/api/auth/password', {
-    currentPassword: 'Secret#1234',
-    newPassword: 'Secret#1234',
+    currentPassword: 'Secret#12345',
+    newPassword: 'Secret#12345',
   });
   assert.equal(same.status, 400);
 
   const ok = await client.put('/api/auth/password', {
-    currentPassword: 'Secret#1234',
+    currentPassword: 'Secret#12345',
     newPassword: 'NewSecret#1234',
   });
   assert.equal(ok.status, 200);

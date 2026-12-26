@@ -21,31 +21,31 @@ function makeClient(baseUrl) {
   }
 
   async function request(path, options = {}) {
-    const { method = 'GET', body, headers = {}, origin = baseUrl } = options;
-    const finalHeaders = {
-      'content-type': 'application/json',
-      origin,
-      ...headers,
-    };
+    const { method = 'GET', body, rawBody, headers = {}, origin = baseUrl } = options;
+    const finalHeaders = { origin, ...headers };
+    if (rawBody === undefined && !finalHeaders['content-type']) {
+      finalHeaders['content-type'] = 'application/json';
+    }
     const cookie = cookieHeader();
     if (cookie) finalHeaders.cookie = cookie;
 
     const res = await fetch(`${baseUrl}${path}`, {
       method,
       headers: finalHeaders,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: rawBody !== undefined ? rawBody : body === undefined ? undefined : JSON.stringify(body),
       redirect: 'manual',
     });
 
     for (const raw of res.headers.getSetCookie()) storeSetCookie(raw);
-    const text = await res.text();
+    const buffer = Buffer.from(await res.arrayBuffer());
+    const text = buffer.toString('utf8');
     let json = null;
     try {
       json = text ? JSON.parse(text) : null;
     } catch {
       json = null;
     }
-    return { status: res.status, body: json, text, headers: res.headers };
+    return { status: res.status, body: json, text, buffer, headers: res.headers };
   }
 
   return {

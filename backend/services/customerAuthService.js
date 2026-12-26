@@ -1,6 +1,12 @@
 const { pool } = require('../config/db');
 const { ApiError } = require('../utils/errors');
-const { hashPassword, verifyPassword, burnTime, passwordProblem } = require('../utils/passwords');
+const {
+  hashPassword,
+  verifyPassword,
+  burnTime,
+  passwordProblem,
+  CUSTOMER_MIN_LENGTH,
+} = require('../utils/passwords');
 const loginActivity = require('./loginActivityService');
 
 const BAD_LOGIN = 'The phone number or password is not correct.';
@@ -32,7 +38,12 @@ async function register({ fullName, phone, password }) {
   const normalized = normalizePhone(phone);
   if (!normalized) throw new ApiError(422, 'Enter a valid Ethiopian phone number.', 'invalid_phone');
 
-  const problem = passwordProblem(password, 10);
+  const problem = passwordProblem(password, {
+    minLength: CUSTOMER_MIN_LENGTH,
+    requireComplexity: false,
+    mixLettersDigits: true,
+    fullName,
+  });
   if (problem) throw new ApiError(422, problem, 'weak_password');
 
   const [existing] = await pool.query('SELECT id FROM customers WHERE phone = ?', [normalized]);

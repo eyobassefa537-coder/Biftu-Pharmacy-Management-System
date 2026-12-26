@@ -5,6 +5,7 @@ const path = require('node:path');
 
 const db = require('./helpers/db');
 const { start } = require('./helpers/app');
+const authController = require('../backend/controllers/authController');
 const customerController = require('../backend/controllers/customerAuthController');
 
 let ctx;
@@ -20,6 +21,7 @@ test.after(async () => {
 
 test.beforeEach(async () => {
   await db.reset();
+  authController.resetLimiter();
   customerController.resetLimiter();
 });
 
@@ -41,13 +43,13 @@ test('registration is rate limited after repeated attempts', async () => {
 });
 
 test('customer login is rate limited after repeated failures', async () => {
-  await db.createCustomer({ phone: '+251911111111' });
+  await db.createCustomer({ phone: '+251970000001' });
   const client = ctx.client();
   let lastStatus = 0;
 
   for (let i = 0; i < 9; i += 1) {
     const res = await client.post('/api/customer/auth/login', {
-      phone: '+251911111111',
+      phone: '+251970000001',
       password: 'Wrong#9999',
     });
     lastStatus = res.status;
@@ -64,7 +66,7 @@ test('customer dashboard requires authentication', async () => {
 });
 
 test('an inactive customer cannot open the dashboard', async () => {
-  const customer = await db.createCustomer({ phone: '+251911111111' });
+  const customer = await db.createCustomer({ phone: '+251970000001' });
   const client = ctx.client();
   await client.post('/api/customer/auth/login', {
     phone: customer.phone,
@@ -91,7 +93,7 @@ test('a staff cookie cannot open customer routes', async () => {
 });
 
 test('a customer cookie cannot open staff routes', async () => {
-  const customer = await db.createCustomer({ phone: '+251911111111' });
+  const customer = await db.createCustomer({ phone: '+251970000001' });
   const client = ctx.client();
   await client.post('/api/customer/auth/login', {
     phone: customer.phone,
@@ -105,7 +107,7 @@ test('a customer cookie cannot open staff routes', async () => {
 });
 
 test('a logged-out customer cannot open the dashboard', async () => {
-  const customer = await db.createCustomer({ phone: '+251911111111' });
+  const customer = await db.createCustomer({ phone: '+251970000001' });
   const client = ctx.client();
   await client.post('/api/customer/auth/login', {
     phone: customer.phone,
@@ -118,7 +120,7 @@ test('a logged-out customer cannot open the dashboard', async () => {
 });
 
 test('a customer can read only their own profile', async () => {
-  const first = await db.createCustomer({ phone: '+251911111111' });
+  const first = await db.createCustomer({ phone: '+251970000001' });
   const second = await db.createCustomer({ phone: '+251922222222' });
 
   const client = ctx.client();

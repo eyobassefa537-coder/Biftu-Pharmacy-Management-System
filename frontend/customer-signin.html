@@ -37,10 +37,7 @@
         </div>
         <div class="field">
           <label for="password">Password</label>
-          <div class="password-wrap">
-            <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="100" placeholder="Enter your password">
-            <button type="button" class="ghost-btn small" id="toggle-password">Show</button>
-          </div>
+          <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="72" placeholder="Enter your password">
         </div>
         <div class="form-error" id="login-error" role="alert" hidden></div>
         <button type="submit" class="btn primary block" id="login-btn">Sign in</button>
@@ -50,6 +47,7 @@
       <p class="auth-foot"><a href="/">Staff sign in</a></p>
     </section>
   </main>
+  <script src="/js/password-toggle.js"></script>
   <script src="/js/customer-signin.js"></script>
 </body>
 </html>

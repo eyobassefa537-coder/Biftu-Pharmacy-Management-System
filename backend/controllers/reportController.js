@@ -1,4 +1,5 @@
 const reportService = require('../services/reportService');
+const analyticsService = require('../services/analyticsService');
 const dashboardService = require('../services/dashboardService');
 const { asyncHandler } = require('../utils/async');
 
@@ -20,4 +21,11 @@ module.exports = {
   sales: report(reportService.sales),
   purchases: report(reportService.purchases),
   valuation: report(reportService.valuation),
+  analytics: report(analyticsService.summary),
+  medicineAnalytics: asyncHandler(async (req, res) =>
+    res.json(await analyticsService.medicineDetail(req.params.id, req.query))
+  ),
+  slowMoving: report(analyticsService.slowMoving),
+  noSales: report(analyticsService.noSales),
+  profit: report(analyticsService.profit),
 };

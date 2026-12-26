@@ -321,3 +321,123 @@ Gap: there is no automated browser test. The UI is checked by hand only.
 Only documentation was changed in this phase, as the brief asked. No
 behaviour, schema or business record was changed. Each finding above has a
 clear owner in the next-phase list in the final report.
+
+---
+
+# Review phase 3 — 14 December 2026
+
+Scope: point of sale, medicine gallery, customer dashboard, authentication
+(login, 2FA, sessions, staff accounts) and image handling. This was a
+read-through of `pos.js`, `medicines.js`, `customer-dashboard.js`, `ui.js`,
+`saleService.js`, `medicineService.js`, `authService.js`, `authController.js`,
+`customerAuthController.js`, `permissions.js`, `sessions.js`, `app.js` and the
+related routes and migrations.
+
+## Status of earlier findings
+
+| ID | Finding | Status now |
+| --- | --- | --- |
+| H1 | Session secret falls back to a public value | **Fixed.** `config/sessions.js` now refuses to start without both secrets, each at least 32 characters, in every environment. |
+| H2 | No staff account management | **Fixed.** `routes/users.js`, `userService.js`, `views/staff.js` and `tests/staff.management.test.js` add create, edit, disable and password reset. |
+| M2 | Unknown `category_id`/`manufacturer_id` gives `500` | **Fixed.** The service checks both ids and answers `400` (tests `medicine.validation.test.js`). |
+| M3 | Sale `note` is not validated or length-limited | **Still open.** `saleService.createSale` stores `input.note` without trim or a limit. |
+
+## What was checked and is sound
+
+- **Point of sale.** The browser sends prices only for display. The server
+  reads `selling_price` from the database under `FOR UPDATE`, takes stock
+  oldest-expiry-first and refuses a short batch. `client_reference` makes a
+  double submit a `200 duplicate` and the unique key covers the race.
+  Discount is clamped to the subtotal on the server. Money is rounded to two
+  places once, in `money()`.
+- **Medicine gallery (customer).** The route requires a customer session, the
+  list is forced to `active: '1'` and the page size is capped at 100 by
+  `pageParams`. Only catalog fields are sent back; purchase cost is not.
+- **Customer dashboard.** Every dynamic value goes through `UI.esc` or
+  `UI.medicineImage`. The profile loads from `/api/customer/auth/me` and a
+  failed call returns the browser to the sign-in page.
+- **Authentication.** Sessions keep the user id only and the account row is
+  read on every request, so a disable or a role change is immediate. The
+  session id is regenerated on login and after 2FA. A pending 2FA sign-in
+  expires after five minutes. Passwords use bcrypt cost 12, an unknown
+  username still burns time, and repeated failures lock the account.
+- **Image handling.** The placeholder is used when a medicine has no image or
+  when the file is missing. The resolver now needs the name (or the brand),
+  the strength and the dosage form to agree before it assigns a file, so an
+  uncertain match gives the placeholder instead of a wrong picture.
+
+## New findings
+
+**H3 — the 2FA code step has no throttle (High).**
+`POST /api/auth/2fa/verify` and `POST /api/auth/2fa/recover` have no counter.
+After one correct password an attacker has five minutes of unlimited tries at
+a six-digit code or a recovery code. Recommended: reuse
+`createLoginLimiter` keyed by `ip|username` from `req.session.pending2fa`,
+allow about 5 tries, and count a bad code as a failure. `authController`
+already has the pattern for the first step.
+
+**M6 — the security policy blocks the image URLs the form offers (Medium).**
+`app.js` sets `imgSrc: ["'self'", 'data:']`, but the medicine form accepts an
+`https://...` address and the API accepts any string up to 500 characters. A
+remote image is blocked by the browser and quietly becomes the placeholder.
+Recommended: allow `https:` for `imgSrc`, or refuse an `image_url` that does
+not start with `/images/medicines/` and say so in the form.
+
+**M7 — the image organizer writes without an audit row and without a limit
+(Medium/Low).**
+`medicineService.organizeImages` updates every matching medicine in a loop.
+It receives `user` and `ip` but ignores them, so the change does not appear in
+`audit_logs`, unlike every other write action. Recommended: write one audit
+row with the number of medicines changed.
+
+**L9 — the customer dashboard fallback escape does not escape (Low).**
+`customer-dashboard.js` defines `esc()` that returns the raw value when
+`window.BiftuUI` is missing. If `ui.js` fails to load, medicine names reach
+`innerHTML` unescaped. Recommended: use a small text-node escape as the
+fallback.
+
+**L10 — the image resolver uses synchronous file checks (Low).**
+`resolveMedicineImage` calls `fs.existsSync` up to a few times for every row of
+every list request, on the request thread. With 100 rows this blocks the event
+loop. Recommended: read the image folder once at startup or cache the result
+per medicine.
+
+**L11 — the cart shows the price from the search result (Low).**
+If a price changes between the search and the checkout, the cart total differs
+from the total the server saves. The server is correct; the browser shows the
+old price until the modal opens. Acceptable, but a note in the cart or a
+refresh before payment would remove the doubt. No defect in money handling.
+
+**M8 — staff creation used a second connection inside a transaction
+(Medium, fixed).**
+`userService.create` opened a transaction, then `roleId()` asked the pool for
+a second connection. With the test pool limited to one connection, that call
+waited for the connection the transaction held, so `POST /api/users` never
+answered and `tests/staff.management.test.js` hung. `roleId()` now takes the
+transaction connection, and the test file passes 8/8. In production the pool
+has ten connections, so the request only used an extra connection; the deadlock
+still appears when the pool is busy.
+
+## Result
+
+No critical issue was found in this phase. The sale transaction, the customer
+boundary and the image fallback behave as documented. H3 and M6 are the two
+items worth fixing before a public deployment. M8 is fixed in this phase.
+
+## Verification
+
+- Backend suite: 142 tests, 142 pass, 0 fail (`node --test
+  --test-concurrency=1 ../tests/`).
+- Browser suite: 16 tests, 16 pass (`npx playwright test`).
+- Image resolver, checked against the test database: `Paracetamol 500 mg
+  Tablet` gets `paracetamol-500-mg-tablet.jpg`, `Amoxicillin 250 mg Capsule`
+  gets `amoxicillin-250-mg-capsule.jpg`. A different strength or form (for
+  example `Paracetamol 500 mg Capsule` or `Amoxicillin 500 mg Capsule`) and an
+  unknown medicine get no image and show the placeholder. `POST
+  /api/medicines/images/organize` changed 2 of 5 rows and left the other 3
+  empty.
+- The images are served from `frontend/images/medicines/`; the attribution file
+  sits in the same folder.
+- Not checked by eye: the look of the gallery and the POS cards in a browser
+  at each screen size. The placeholder file exists at
+  `frontend/images/medicine-placeholder.svg`.

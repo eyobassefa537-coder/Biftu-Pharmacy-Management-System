@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>First administrator setup | Biftu Pharmacy</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="auth-page">
+  <main class="auth-shell">
+    <section class="auth-brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M12 3v18M3 12h18" />
+          <rect x="2" y="2" width="20" height="20" rx="6" />
+        </svg>
+      </div>
+      <h1>Biftu Pharmacy</h1>
+      <p class="brand-sub">First administrator setup</p>
+      <p class="brand-text">This page works one time only. It creates the owner account for this computer.</p>
+      <ul class="brand-points">
+        <li>You choose the name, username and password</li>
+        <li>The password is stored as a secure hash</li>
+        <li>A second owner cannot be added here</li>
+      </ul>
+      <p class="brand-credit">Developed by Eyob Assefa</p>
+    </section>
+
+    <section class="auth-card">
+      <h2>Create the owner account</h2>
+      <p class="muted" id="setup-note">Use a password you keep private.</p>
+
+      <div class="form-error" id="setup-closed" role="alert" hidden></div>
+
+      <form id="setup-form" novalidate autocomplete="on">
+        <div class="field">
+          <label for="full_name">Full name</label>
+          <input id="full_name" name="full_name" type="text" required maxlength="120" placeholder="Your full name" autocomplete="name">
+        </div>
+        <div class="field">
+          <label for="username">Username</label>
+          <input id="username" name="username" type="text" required minlength="3" maxlength="60" placeholder="For example: owner" autocomplete="username">
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" required minlength="12" maxlength="72" placeholder="At least 12 characters" autocomplete="new-password">
+          <span class="hint">12+ characters with uppercase, lowercase, a number and a symbol.</span>
+        </div>
+        <div class="field">
+          <label for="confirm_password">Confirm password</label>
+          <input id="confirm_password" name="confirm_password" type="password" required minlength="12" maxlength="72" placeholder="Repeat the password" autocomplete="new-password">
+        </div>
+        <div class="form-error" id="setup-error" role="alert" hidden></div>
+        <div class="form-success" id="setup-success" hidden></div>
+        <button type="submit" class="btn primary block" id="setup-btn">Create owner account</button>
+      </form>
+
+      <p class="auth-foot">Already have an account? <a href="/">Sign in</a></p>
+      <p class="auth-foot"><a href="/customer-signin.html">Customer sign in</a></p>
+    </section>
+  </main>
+  <script src="/js/password-toggle.js"></script>
+  <script src="/js/password-policy.js"></script>
+  <script src="/js/setup.js"></script>
+</body>
+</html>

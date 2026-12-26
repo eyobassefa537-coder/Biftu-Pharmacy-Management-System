@@ -29,7 +29,9 @@ test.beforeEach(async () => {
 const futureDate = (days) => {
   const d = new Date();
   d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${month}-${day}`;
 };
 
 async function signedIn(role = 'owner', username = `user${role}`) {

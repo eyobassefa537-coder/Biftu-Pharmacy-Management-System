@@ -25,6 +25,11 @@ const setStatus = asyncHandler(async (req, res) => {
   res.json({ data, message: active ? 'Medicine enabled.' : 'Medicine disabled.' });
 });
 
+const organizeImages = asyncHandler(async (req, res) => {
+  const result = await medicineService.organizeImages(req.staff, req.ip);
+  res.json({ data: result, message: 'Medicine images organized.' });
+});
+
 const categories = asyncHandler(async (req, res) => {
   res.json({ data: await medicineService.categories() });
 });
@@ -45,6 +50,7 @@ const saveManufacturer = asyncHandler(async (req, res) => {
 
 module.exports = {
   list,
+  organizeImages,
   get,
   create,
   update,

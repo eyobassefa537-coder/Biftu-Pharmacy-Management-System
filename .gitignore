@@ -5,3 +5,19 @@ node_modules/
 .DS_Store
 tmp/
 .localdb/
+backend/uploads/
+
+# Private files and test artifacts
+.env.*
+!.env.example
+.tmp/
+test-results/
+playwright-report/
+coverage/
+backend/uploads/
+uploads/
+*.pem
+*.key
+*.p12
+*.pfx
+*.bak

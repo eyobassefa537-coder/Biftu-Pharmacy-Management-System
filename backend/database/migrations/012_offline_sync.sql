@@ -1,0 +1,10 @@
+-- Biftu Pharmacy Management System
+-- Migration 012: idempotency key for offline stock operations
+--
+-- Additive only. A stock-in or stock adjustment made offline carries one
+-- client_reference. A retry of the same change finds the first movement and
+-- changes nothing again. NULL is allowed for older rows and online actions.
+
+ALTER TABLE stock_movements
+  ADD COLUMN client_reference VARCHAR(64) NULL AFTER reference_id,
+  ADD UNIQUE KEY uq_stock_client_ref (client_reference);

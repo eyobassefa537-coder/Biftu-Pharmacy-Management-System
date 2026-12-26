@@ -217,7 +217,7 @@
   }
 
   window.BiftuViews.reports = async function (container) {
-    var state = { type: 'inventory', from: '', to: '' };
+    var state = { type: 'inventory', from: '', to: '', page: 1 };
 
     container.innerHTML =
       '<div class="toolbar report-toolbar">' +
@@ -230,7 +230,8 @@
       '</select>' +
       '<input class="input" id="rp-from" type="date" title="From date">' +
       '<input class="input" id="rp-to" type="date" title="To date">' +
-      '<div class="btn-row"><button class="btn primary" type="button" id="rp-print">Print report</button></div>' +
+      '<div class="btn-row"><a class="btn secondary" href="#analytics">Sales analytics</a>' +
+      '<button class="btn primary" type="button" id="rp-print">Print report</button></div>' +
       '</div>' +
       '<div id="rp-area"></div>';
 
@@ -238,14 +239,17 @@
 
     container.querySelector('#rp-type').addEventListener('change', function (e) {
       state.type = e.target.value;
+      state.page = 1;
       load();
     });
     container.querySelector('#rp-from').addEventListener('change', function (e) {
       state.from = e.target.value;
+      state.page = 1;
       load();
     });
     container.querySelector('#rp-to').addEventListener('change', function (e) {
       state.to = e.target.value;
+      state.page = 1;
       load();
     });
     container.querySelector('#rp-print').addEventListener('click', function () {
@@ -257,6 +261,8 @@
       var params = new URLSearchParams();
       if (state.from) params.set('from', state.from);
       if (state.to) params.set('to', state.to);
+      params.set('page', state.page);
+      params.set('limit', 50);
 
       try {
         var data = await UI.api('/api/reports/' + state.type + '?' + params.toString());
@@ -276,7 +282,16 @@
         '<div class="card-head no-print"><h3>' + REPORTS[state.type] + '</h3><div class="spacer"></div>' +
         '<span class="muted small">' + UI.esc(range) + '</span></div>' +
         build(state.type, data) +
+        '<div id="rp-pager"></div>' +
         '</div>';
+
+      if (data && data.pages > 1) {
+        var pagerBox = area.querySelector('#rp-pager');
+        if (pagerBox) pagerBox.appendChild(UI.pager(data, function (page) {
+          state.page = page;
+          load();
+        }));
+      }
     }
 
     load();

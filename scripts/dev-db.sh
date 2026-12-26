@@ -201,7 +201,7 @@ dev_database() {
 }
 
 backup() {
-  local db="${1:-$DB_NAME}" stamp file
+  local db="${1:-$DB_NAME}" stamp file archive uploads
   dev_database "$db" || die "Backup works for $DB_NAME and $TEST_DB_NAME only."
   server_running || die "The development database is not running. Run: bash scripts/dev-db.sh start"
 
@@ -209,15 +209,24 @@ backup() {
   chmod 700 "$BACKUP_DIR" || true
   stamp="$(date +%Y%m%d-%H%M%S)"
   file="$BACKUP_DIR/${db}_${stamp}.sql"
+  archive="$BACKUP_DIR/${db}_${stamp}_uploads.tar.gz"
+  uploads="${PROOF_UPLOAD_DIR:-$ROOT/backend/uploads}"
 
   if ! "$MYSQLDUMP" --defaults-extra-file="$CNF" --single-transaction --quick \
     --routines --triggers --no-tablespaces --set-gtid-purged=OFF "$db" > "$file"; then
     rm -f "$file"
     die "The backup did not complete. The database is unchanged."
   fi
-
   chmod 600 "$file"
+
+  # The bank proof files go with the database dump.
+  if ! bash "$ROOT/scripts/backup-proofs.sh" save "$uploads" "$archive"; then
+    rm -f "$file" "$archive" "$archive.part"
+    die "The proof file backup did not complete. No backup was kept."
+  fi
+
   say "Backup saved: $file"
+  say "Proof files saved: $archive"
 }
 
 restore() {

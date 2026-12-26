@@ -183,8 +183,21 @@ List endpoints return:
 | 48 | GET | `/api/reports/purchases` | `purchases.view` | Purchase report |
 | 49 | GET | `/api/reports/valuation` | `reports.finance` | Stock valuation report |
 | 50 | GET | `/api/notifications/alerts` | `notifications.view` | Live staff alerts |
+| 51 | GET | `/api/setup/status` | public | Shows if the first owner is still needed |
+| 52 | POST | `/api/setup/owner` | public, one time | Creates the first owner |
+| 53 | GET | `/api/users` | `users.manage` | List staff accounts |
+| 54 | GET | `/api/users/roles` | `users.manage` | List roles |
+| 55 | GET | `/api/users/:id` | `users.manage` | One staff account |
+| 56 | POST | `/api/users` | `users.manage` | Create a staff account |
+| 57 | PUT | `/api/users/:id` | `users.manage` | Edit a staff account |
+| 58 | PATCH | `/api/users/:id/status` | `users.manage` | Enable or disable a staff account |
+| 59 | POST | `/api/users/:id/reset-password` | `users.manage` | Set a new password |
 
-**50 endpoints** are implemented.
+**59 endpoints** are implemented.
+
+`POST /api/setup/owner` answers `409` when an active owner account already
+exists or when the username is taken. It stores a bcrypt hash, gives the account
+the `owner` role and writes the audit action `owner.setup`.
 
 ---
 
@@ -336,6 +349,14 @@ Errors: `401` no session or inactive account.
   `PATCH /:id/status` to disable it; a disabled medicine cannot be sold.
 - Editing a medicine changes the catalog `selling_price` and `purchase_cost`.
   A purchase does not change catalog prices.
+- `image_url` is filled automatically on add and edit. A photo is used only
+  when its file name matches the name (or brand), the strength and the dosage
+  form, for example `/images/medicines/paracetamol-500-mg-tablet.jpg`.
+  Otherwise the app writes a label card for that medicine under
+  `/images/medicines/generated/` and stores that address.
+- `image_url` may point to a local file only. An address from another site is
+  refused with `422`. `POST /api/medicines/images/organize` gives every
+  medicine its image in one step.
 
 ### GET `/api/medicines`
 
@@ -393,6 +414,7 @@ Permission `medicines.manage`.
 | `unit` | string | optional, max 30 |
 | `barcode` | string | optional, max 60 |
 | `description` | string | optional, max 500 |
+| `image_url` | string | optional, local path under `/images/medicines/`; filled automatically when empty |
 | `selling_price` | number | required, ≥ 0 |
 | `purchase_cost` | number | optional, ≥ 0 |
 | `min_stock_level` | integer | optional, ≥ 0 |
@@ -1096,10 +1118,10 @@ Rules:
   currency, `expiry_alert_days`, receipt footer), and `expiry_alert_days`
   drives the expiry alerts. There is **no settings HTTP endpoint** yet; the
   value is changed in the database.
-- **Staff:** staff accounts are created and edited directly in the database or
-  by the seed script. There is **no staff management HTTP endpoint** yet.
-- `users.manage` and `settings.manage` exist as permission codes for the next
-  phase.
+- **Staff:** staff accounts are managed with `/api/users` under `users.manage`.
+  The server blocks self-demotion, self-disable and the demotion or disable of
+  the last active owner.
+- `settings.manage` exists as a permission code for the next phase.
 
 ---
 
@@ -1115,9 +1137,7 @@ These are **not** endpoints. Do not call them.
 | `GET /api/payments` | Not implemented | Payments are read with `GET /api/sales/:id` |
 | `GET/POST /api/batches`, `PUT /api/batches/:id` | Not implemented | Batches are read with `GET /api/medicines/:id` |
 | `GET/PUT /api/settings` | Not implemented | `pharmacy_settings` row in the database |
-| `GET/POST /api/users`, `PUT /api/users/:id` | Not implemented | `users` table and seed script |
 | `GET /api/customers` | Not implemented | `customers.view` permission is declared only |
-| `GET/POST /api/orders` | Not implemented | `orders.review` permission is declared only |
 | `POST /api/notifications/:id/read` | Not implemented | Alerts are computed, not stored |
 | `GET /api/reports/profit` | Not implemented | Cost and retail value are in `/api/reports/valuation` |
 | `GET /api/suppliers/:id/payments` | Not implemented | Supplier payment ledger is a next-phase item |
@@ -1146,3 +1166,127 @@ These are **not** endpoints. Do not call them.
    summary only.
 10. Passwords are hashed, sessions live in the database, and every state
     change must be same-origin.
+
+---
+
+# Final features (14 December 2026)
+
+## Settings
+
+| Method | Path | Permission | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/settings` | `settings.manage` | the single settings row |
+| PUT | `/api/settings` | `settings.manage` | save name, address, phone, email, TIN, VAT, receipt text |
+| GET | `/api/settings/receipt` | any staff | the shop facts for a receipt |
+
+PUT body: `name`, `address`, `phone`, `email`, `tin`, `vat_registered`,
+`vat_rate`, `expiry_alert_days`, `receipt_header`, `receipt_footer`.
+
+- `tin` must have 9 to 15 digits after spaces and dashes are removed,
+  otherwise `400 invalid_tin`.
+- `vat_registered: true` with `vat_rate: 0` gives `400 missing_vat_rate`.
+- `vat_rate` must be 0 to 100.
+- The VAT rate is never assumed. A missing rate stops the change.
+
+## Customers (staff view)
+
+| Method | Path | Permission | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/customers?q=&active=&page=&limit=` | `customers.view` | list with purchase count and total spent |
+| GET | `/api/customers/:id` | `customers.view` | one customer with the last 50 sales; writes `customer.view` to the audit log |
+
+The password hash is never selected.
+
+## Sales analytics
+
+| Method | Path | Permission | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/reports/analytics` | `reports.view` | totals, ranked medicines, growth, trend |
+| GET | `/api/reports/analytics/medicines/:id` | `reports.view` | the popup: medicine facts, batches, recent sales, daily trend |
+| GET | `/api/reports/slow-moving` | `reports.view` | medicines with 1 to 5 units sold in the period |
+| GET | `/api/reports/no-sales` | `reports.view` | active medicines with no sale in the period |
+| GET | `/api/reports/profit` | `reports.finance` | revenue, VAT, cost and profit per period, plus VAT by rate |
+
+Query: `period=today|week|month|year|custom`, `from`, `to`, `group=day|week|month|year`,
+`category_id`, `medicine_id`, `staff_id`, `payment_method`, `q`, `sort`,
+`limit=10|20|50|all`, `page`.
+
+Rules:
+
+- `status <> 'cancelled'` only.
+- Revenue is net of refunds, spread over the sale lines by value.
+- Each sale contributes VAT with the `vat_rate` stored on that sale.
+- Profit = revenue − VAT − cost of goods. The cost of a restocked return is
+  removed from cost.
+- `totals.transactions` is a count of distinct sales, not a sum over lines.
+
+## Notifications
+
+| Method | Path | Permission | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/notifications` | `notifications.view` | items, counts and groups |
+| GET | `/api/notifications/count` | `notifications.view` | counts only, for the bell |
+| GET | `/api/notifications/alerts` | `notifications.view` | the stock-only shape used by the dashboard |
+
+## Purchases: draft, receive and payment
+
+| Method | Path | Permission | Purpose |
+| --- | --- | --- | --- |
+| POST | `/api/purchases` | `purchases.manage` | `status: "draft"` saves paper only; no status or `"received"` adds stock now |
+| POST | `/api/purchases/:id/receive` | `purchases.manage` | add the goods once; a second call changes nothing |
+| PUT | `/api/purchases/:id/payment` | `purchases.manage` | `paid_amount`, `payment_method`; sets unpaid, partial or paid |
+
+## Sales VAT and note
+
+`POST /api/sales` accepts `note` (maximum 500 characters; a longer note is
+`422`). The response adds `vat_rate`, `vat_amount` and `subtotal_excl_vat`.
+
+## Online orders and delivery
+
+Customer routes use the customer session (`requireCustomer`).
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/customer/orders/payment-config` | is online payment configured, and in test or live mode |
+| POST | `/api/customer/orders` | place an order: items, delivery address, payment method, `client_reference` |
+| GET | `/api/customer/orders?page=&limit=` | the customer's own orders with items |
+| GET | `/api/customer/orders/:id` | one own order; another customer gets `404` |
+| POST | `/api/customer/orders/:id/cancel` | cancel a pending unpaid order |
+| POST | `/api/customer/orders/:id/pay` | start a Chapa payment; returns `checkout_url` or `503 payment_not_configured` |
+| POST | `/api/customer/orders/:id/verify-payment` | check the payment with Chapa and mark the order paid |
+
+`POST /api/customer/orders` needs `delivery_name`, `delivery_phone`,
+`delivery_city`, `delivery_area`, `delivery_address` (required) and
+`delivery_note` (optional). The server reads prices, VAT and stock from the
+database. An order starts as `pending` and `unpaid`. Stock is not taken at
+this step. A repeat of `client_reference` returns the first order with `200`.
+
+Staff routes use `orders.review` (owner and pharmacist).
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/orders?status=&payment_status=&q=&page=&limit=` | list with pending and approved counts |
+| GET | `/api/orders/:id` | order with items, delivery address, history and payments |
+| PATCH | `/api/orders/:id/status` | body `action`: `approve`, `reject`, `deliver`, `cancel`; optional `note` |
+
+Rules: `approve` checks stock again and takes it from the batches, writing
+stock movements with `reference_type = 'order'`. `cancel` after approval puts
+the stock back. `deliver` needs an approved order. A paid online order cannot
+be rejected or cancelled by staff. Statuses: `pending`, `approved`,
+`rejected`, `cancelled`, `delivered`.
+
+The public webhook is `POST /api/payments/chapa/webhook`. It is mounted before
+the same-origin guard because Chapa calls it from another computer. It never
+trusts the body: the server verifies the transaction with Chapa using
+`CHAPA_SECRET_KEY` and marks the order paid only when the provider reports
+success and the amount matches.
+
+Environment: `CHAPA_SECRET_KEY` (empty turns online payment off with
+`503 payment_not_configured`; test keys start with `CHASECK_TEST`),
+`APP_BASE_URL` (public address for the callback and return link).
+
+## Authentication limits
+
+`POST /api/auth/2fa/verify` and `POST /api/auth/2fa/recover` count a failed
+try per IP address. After 10 failures in 15 minutes the answer is
+`429 too_many_attempts` and the half sign-in is closed.

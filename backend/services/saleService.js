@@ -13,11 +13,18 @@ const { pool } = require('../config/db');
 const { pageParams, clampPager, likeTerm, pageResult, withTransaction, reference, audit } = require('../utils/query');
 const { ApiError } = require('../utils/errors');
 const { stockStatus } = require('./medicineService');
+const settingsService = require('./settingsService');
 
 const PAYMENT_METHODS = ['cash', 'telebirr', 'cbe_birr', 'bank_transfer', 'card'];
 
 function money(value) {
   return Number(Number(value || 0).toFixed(2));
+}
+
+/* The note column is small; the route also limits it. */
+function cleanNote(note) {
+  const text = String(note || '').trim().slice(0, 500);
+  return text || null;
 }
 
 function statusFor(remaining, minLevel) {
@@ -30,7 +37,7 @@ function statusFor(remaining, minLevel) {
 async function saleWithItems(connOrPool, saleId) {
   const [rows] = await connOrPool.query(
     `SELECT s.id, s.receipt_no, s.client_reference, s.channel, s.status, s.payment_status,
-            s.subtotal, s.discount, s.total, s.note, s.created_at,
+            s.subtotal, s.discount, s.vat_rate, s.vat_amount, s.total, s.note, s.created_at,
             s.cancelled_at, s.cancel_reason,
             u.full_name AS staff_name
      FROM sales s LEFT JOIN users u ON u.id = s.staff_id
@@ -51,7 +58,17 @@ async function saleWithItems(connOrPool, saleId) {
     [saleId]
   );
 
-  return { ...rows[0], items, payments };
+  const sale = rows[0];
+  const vatAmount = money(sale.vat_amount);
+  return {
+    ...sale,
+    vat_rate: money(sale.vat_rate),
+    vat_amount: vatAmount,
+    /* The part of the total that is not VAT. The selling price includes VAT. */
+    subtotal_excl_vat: money(Number(sale.subtotal) - Number(sale.discount) - vatAmount),
+    items,
+    payments,
+  };
 }
 
 async function findByClientReference(clientReference) {
@@ -84,6 +101,12 @@ async function createSale(input, user, ip) {
   if (wanted.size === 0) throw new ApiError(400, 'Add at least one medicine to the sale.', 'bad_request');
 
   const method = PAYMENT_METHODS.includes(input.payment_method) ? input.payment_method : 'cash';
+
+  /* The VAT rate of this sale is kept on the sale row. A later settings
+     change never changes an old receipt. VAT off means a rate of 0. */
+  const settings = await settingsService.receiptSettings();
+  const vatRate = settings.vat_registered ? money(settings.vat_rate) : 0;
+  const note = cleanNote(input.note);
 
   let created;
   try {
@@ -152,15 +175,19 @@ async function createSale(input, user, ip) {
 
       const subtotal = money(lines.reduce((sum, line) => sum + line.subtotal, 0));
       const discount = money(Math.min(Math.max(0, Number(input.discount) || 0), subtotal));
-      const total = money(subtotal - discount);
+      /* The shelf price includes VAT. The total does not change; the VAT part
+         is taken out and shown on its own, so it is never counted as profit. */
+      const net = money(subtotal - discount);
+      const vatAmount = vatRate > 0 ? money((net * vatRate) / (100 + vatRate)) : 0;
+      const total = net;
 
       const receiptNo = reference('RX');
       const [saleResult] = await conn.query(
         `INSERT INTO sales
           (receipt_no, client_reference, channel, staff_id, status, payment_status,
-           subtotal, discount, total, note)
-         VALUES (?, ?, 'pos', ?, 'completed', 'paid', ?, ?, ?, ?)`,
-        [receiptNo, clientReference, user.id, subtotal, discount, total, input.note || null]
+           subtotal, discount, vat_rate, vat_amount, total, note)
+         VALUES (?, ?, 'pos', ?, 'completed', 'paid', ?, ?, ?, ?, ?, ?)`,
+        [receiptNo, clientReference, user.id, subtotal, discount, vatRate, vatAmount, total, note]
       );
       const saleId = saleResult.insertId;
 

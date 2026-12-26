@@ -46,8 +46,8 @@
       '<div class="btn-row" id="med-buttons"></div>' +
       '</div>' +
       '<div class="card"><div class="table-wrap"><table class="data"><thead><tr>' +
-      '<th>Code</th><th>Medicine</th><th>Category</th><th>Form</th><th>Price</th><th>Stock</th><th>Status</th><th></th>' +
-      '</tr></thead><tbody id="med-body"><tr><td colspan="8" class="empty">Loading…</td></tr></tbody></table></div>' +
+      '<th>Image</th><th>Code</th><th>Medicine</th><th>Category</th><th>Form</th><th>Price</th><th>Stock</th><th>Status</th><th></th>' +
+      '</tr></thead><tbody id="med-body"><tr><td colspan="9" class="empty">Loading…</td></tr></tbody></table></div>' +
       '<div id="med-pager"></div></div>';
 
     var body = container.querySelector('#med-body');
@@ -58,12 +58,22 @@
       buttons.innerHTML =
         '<button class="btn primary" type="button" id="med-add">Add medicine</button>' +
         '<button class="btn secondary" type="button" id="med-cats">Categories</button>' +
-        '<button class="btn secondary" type="button" id="med-mans">Manufacturers</button>';
+        '<button class="btn secondary" type="button" id="med-mans">Manufacturers</button>' +
+        '<button class="btn secondary" type="button" id="med-org">Organize images</button>';
       buttons.querySelector('#med-add').addEventListener('click', function () {
         openForm();
       });
       buttons.querySelector('#med-cats').addEventListener('click', openCategories);
       buttons.querySelector('#med-mans').addEventListener('click', openManufacturers);
+      buttons.querySelector('#med-org').addEventListener('click', async function () {
+        try {
+          var res = await UI.api('/api/medicines/images/organize', { method: 'POST' });
+          UI.toast('Organized ' + (res.data.updated || 0) + ' medicine image(s).');
+          load();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
     }
 
     var search = container.querySelector('#med-search');
@@ -115,7 +125,7 @@
     }
 
     async function load() {
-      body.innerHTML = '<tr><td colspan="8" class="empty">Loading…</td></tr>';
+      body.innerHTML = '<tr><td colspan="9" class="empty">Loading…</td></tr>';
       var params = new URLSearchParams({ page: state.page, limit: 15 });
       if (state.q) params.set('q', state.q);
       if (state.category) params.set('category', state.category);
@@ -125,12 +135,12 @@
       try {
         var result = await UI.api('/api/medicines?' + params.toString());
       } catch (err) {
-        body.innerHTML = '<tr><td colspan="8" class="empty">' + UI.esc(err.message) + '</td></tr>';
+        body.innerHTML = '<tr><td colspan="9" class="empty">' + UI.esc(err.message) + '</td></tr>';
         return;
       }
 
       if (result.data.length === 0) {
-        body.innerHTML = '<tr><td colspan="8" class="empty">No medicine matches. Change the search or add a medicine.</td></tr>';
+        body.innerHTML = '<tr><td colspan="9" class="empty">No medicine matches. Change the search or add a medicine.</td></tr>';
         pagerBox.innerHTML = '';
         return;
       }
@@ -149,6 +159,7 @@
           }
           return (
             '<tr>' +
+            '<td>' + UI.medicineImage(med) + '</td>' +
             '<td class="nowrap"><strong>' + UI.esc(med.code) + '</strong></td>' +
             '<td><div class="name">' + UI.esc(med.name) + '</div>' +
             '<div class="sub">' + UI.esc([med.generic_name, med.brand_name].filter(Boolean).join(' · ') || '—') + '</div></td>' +
@@ -237,6 +248,9 @@
         }).join('') + '</select></div>' +
         '<div class="field span-2"><label for="f-desc">Description</label>' +
         '<textarea class="input" id="f-desc" maxlength="500">' + UI.esc(m.description) + '</textarea></div>' +
+        '<div class="field span-2"><label for="f-image">Image path (optional)</label>' +
+        '<input class="input" id="f-image" value="' + UI.esc(m.image_url || '') + '" maxlength="500" placeholder="Empty = choose or draw one automatically">' +
+        '<div class="small muted" style="margin-top:4px">Local files only, for example /images/medicines/paracetamol-500-mg-tablet.jpg.</div></div>' +
         (isEdit
           ? ''
           : '<div class="field"><label for="f-open">Opening stock (optional)</label>' +
@@ -278,6 +292,7 @@
           min_stock_level: modal.querySelector('#f-min').value || 0,
           prescription_type: modal.querySelector('#f-rx').value,
           description: modal.querySelector('#f-desc').value,
+          image_url: modal.querySelector('#f-image').value,
         };
         if (!isEdit) {
           payload.opening_quantity = modal.querySelector('#f-open').value || 0;

@@ -7,7 +7,8 @@
   var UI = window.BiftuUI;
   var sidebar = document.getElementById('sidebar');
   var menuBtn = document.getElementById('menu-btn');
-  var logoutBtn = document.getElementById('logout-btn');
+  var profileBtn = document.getElementById('profile-btn');
+  var profileMenu = document.getElementById('profile-menu');
   var view = document.getElementById('view');
 
   var ROUTES = {
@@ -21,6 +22,14 @@
     suppliers: { title: 'Suppliers', sub: 'Who you buy from', render: 'suppliers' },
     purchases: { title: 'Purchases', sub: 'Received stock and invoice numbers', render: 'purchases' },
     reports: { title: 'Reports', sub: 'Inventory, sales and printing', render: 'reports' },
+    analytics: { title: 'Sales analytics', sub: 'Best sellers, growth, VAT and profit', render: 'analytics' },
+    orders: { title: 'Customer orders', sub: 'Online orders, delivery address and status', render: 'orders' },
+    receipts: { title: 'Bank transfer receipts', sub: 'Uploaded receipts to verify', render: 'receipts' },
+    customers: { title: 'Customers', sub: 'Registered customers and their purchases', render: 'customers' },
+    notifications: { title: 'Notifications', sub: 'What needs attention now', render: 'notifications' },
+    settings: { title: 'Settings', sub: 'Pharmacy details, TIN, VAT and receipts', render: 'settings' },
+    staff: { title: 'Staff accounts', sub: 'Manage staff logins and roles', render: 'staff' },
+    account: { title: 'My account & security', sub: 'Your profile, password and sessions', render: 'account' },
   };
 
   function currentRoute() {
@@ -34,7 +43,10 @@
     });
   }
 
+  var renderSeq = 0;
+
   async function render() {
+    var seq = ++renderSeq;
     var route = currentRoute();
     var conf = ROUTES[route];
     setActiveNav(route);
@@ -51,22 +63,29 @@
     document.title = conf.title + ' | Biftu Pharmacy Management System';
 
     if (sidebar && sidebar.classList.contains('open')) sidebar.classList.remove('open');
+    closeProfileMenu();
 
     var fn = window.BiftuViews[conf.render];
-    view.innerHTML = '<div class="empty">Loading…</div>';
+    /* Each render gets its own panel. A slower, older view finishes inside a
+       detached panel, so it never overwrites the page the user opened last. */
+    var panel = document.createElement('div');
+    panel.innerHTML = '<div class="empty">Loading…</div>';
+    view.innerHTML = '';
+    view.appendChild(panel);
     if (!fn) {
-      view.innerHTML = '<div class="empty">This page is not ready.</div>';
+      panel.innerHTML = '<div class="empty">This page is not ready.</div>';
       return;
     }
     try {
-      await fn(view);
+      await fn(panel);
     } catch (err) {
+      if (seq !== renderSeq) return;
       if (err.status === 403) {
-        view.innerHTML =
+        panel.innerHTML =
           '<div class="card"><div class="card-body empty">Your role does not allow this page.</div></div>';
         return;
       }
-      view.innerHTML = '<div class="card"><div class="card-body empty">' + UI.esc(err.message) + '</div></div>';
+      panel.innerHTML = '<div class="card"><div class="card-body empty">' + UI.esc(err.message) + '</div></div>';
     }
   }
 
@@ -80,14 +99,77 @@
     });
   }
 
-  if (logoutBtn) {
-    logoutBtn.addEventListener('click', function () {
-      fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' })
-        .catch(function () {})
-        .then(function () {
-          window.location.replace('/');
-        });
+  /* Both logout buttons, the sidebar one and the profile menu one, call the
+     backend route. The session row is destroyed and the cookie is cleared. */
+  async function logout() {
+    closeProfileMenu();
+    if (window.BiftuAdminOffline) {
+      var pending = await window.BiftuAdminOffline.pendingCount();
+      if (pending > 0) {
+        var ok = await UI.confirm(
+          'You have ' + pending + ' change(s) not synced yet. If you log out now they will be removed. Continue?',
+          'Log out'
+        );
+        if (!ok) return;
+      }
+      await window.BiftuAdminOffline.clearLocalData();
+    }
+    fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' })
+      .catch(function () {})
+      .then(function () {
+        window.location.replace('/');
+      });
+  }
+
+  document.querySelectorAll('[data-logout]').forEach(function (btn) {
+    btn.addEventListener('click', logout);
+  });
+
+  function closeProfileMenu() {
+    if (!profileMenu || profileMenu.hidden) return;
+    profileMenu.hidden = true;
+    if (profileBtn) profileBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  if (profileBtn && profileMenu) {
+    profileBtn.addEventListener('click', function (event) {
+      event.stopPropagation();
+      var open = profileMenu.hidden;
+      profileMenu.hidden = !open;
+      profileBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
+    document.addEventListener('click', function (event) {
+      if (!profileMenu.hidden && !profileMenu.contains(event.target)) closeProfileMenu();
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') closeProfileMenu();
+    });
+    profileMenu.addEventListener('click', function (event) {
+      if (event.target.closest('a')) closeProfileMenu();
+    });
+  }
+
+  /* The bell shows how many notices wait. It never blocks the page. */
+  async function loadNotificationCount() {
+    if (!UI.can('notifications.view')) return;
+    try {
+      var res = await UI.api('/api/notifications/count');
+      var total = (res.counts && res.counts.total) || 0;
+      ['bell-btn', 'nav-notice-count'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (!el) return;
+        el.classList.toggle('hidden', total === 0);
+        if (id === 'nav-notice-count' || id === 'bell-count') el.textContent = total > 99 ? '99+' : String(total);
+      });
+      var bell = document.getElementById('bell-btn');
+      if (bell) bell.classList.remove('hidden');
+      var count = document.getElementById('bell-count');
+      if (count) count.classList.toggle('hidden', total === 0);
+      var navCount = document.getElementById('nav-notice-count');
+      if (navCount) navCount.classList.toggle('hidden', total === 0);
+    } catch (err) {
+      /* A quiet bell is better than an error on the dashboard. */
+    }
   }
 
   /* Start: check the session, then draw the page. */
@@ -109,6 +191,8 @@
       document.getElementById('user-name').textContent = name;
       document.getElementById('user-role').textContent = body.user.role;
       document.getElementById('user-avatar').textContent = name.charAt(0).toUpperCase();
+      document.getElementById('menu-name').textContent = name;
+      document.getElementById('menu-role').textContent = body.user.role;
       document.getElementById('today-pill').textContent = new Date().toLocaleDateString('en-GB', {
         weekday: 'short',
         day: '2-digit',
@@ -120,6 +204,7 @@
         if (!UI.can(el.getAttribute('data-perm'))) el.classList.add('hidden');
       });
 
+      loadNotificationCount();
       render();
     })
     .catch(function () {

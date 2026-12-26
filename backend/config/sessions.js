@@ -31,18 +31,16 @@ function makeStore(pool, tableName) {
 function buildSessions(options) {
   const { pool, isProduction } = options;
   const secret = process.env.SESSION_SECRET;
-  const configuredCustomerSecret = process.env.CUSTOMER_SESSION_SECRET;
-  const customerSecret = configuredCustomerSecret || (secret ? `${secret}:customer` : null);
+  const customerSecret = process.env.CUSTOMER_SESSION_SECRET;
 
-  if (isProduction && configuredCustomerSecret && configuredCustomerSecret.length < 32) {
-    throw new Error('CUSTOMER_SESSION_SECRET must be at least 32 characters in production.');
+  if (!secret || secret.length < 32) {
+    throw new Error('SESSION_SECRET must be set and at least 32 characters.');
+  }
+  if (!customerSecret || customerSecret.length < 32) {
+    throw new Error('CUSTOMER_SESSION_SECRET must be set and at least 32 characters.');
   }
 
-  if (isProduction && (!secret || secret.length < 32)) {
-    throw new Error('SESSION_SECRET must be set and at least 32 characters in production.');
-  }
-
-  const baseSecret = secret || 'biftu-pharmacy-development-secret';
+  const baseSecret = secret;
   const staffStore = makeStore(pool, 'sessions');
   const customerStore = makeStore(pool, 'customer_sessions');
 

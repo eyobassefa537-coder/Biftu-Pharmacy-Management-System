@@ -10,7 +10,7 @@ const pool = mysql.createPool({
   password: process.env.DB_PASSWORD || '',
   database: process.env.DB_NAME || 'biftu_pharmacy',
   waitForConnections: true,
-  connectionLimit: 10,
+  connectionLimit: process.env.NODE_ENV === 'test' ? 1 : 10,
   queueLimit: 0,
   connectTimeout: 5000,
   decimalNumbers: true,

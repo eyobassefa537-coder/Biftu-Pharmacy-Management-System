@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 
 const db = require('./helpers/db');
 const { start } = require('./helpers/app');
+const authController = require('../backend/controllers/authController');
 const customerController = require('../backend/controllers/customerAuthController');
 const { normalizePhone } = require('../backend/services/customerAuthService');
 
@@ -19,6 +20,7 @@ test.after(async () => {
 
 test.beforeEach(async () => {
   await db.reset();
+  authController.resetLimiter();
   customerController.resetLimiter();
 });
 
@@ -83,11 +85,11 @@ test('phone numbers are stored in one format', () => {
 });
 
 test('a customer can sign in and read only their own profile', async () => {
-  const customer = await db.createCustomer({ phone: '+251911111111' });
+  const customer = await db.createCustomer({ phone: '+251960000001' });
   const client = ctx.client();
 
   const login = await client.post('/api/customer/auth/login', {
-    phone: '+251911111111',
+    phone: '+251960000001',
     password: 'Customer#1234',
   });
   assert.equal(login.status, 200);
@@ -100,11 +102,11 @@ test('a customer can sign in and read only their own profile', async () => {
 });
 
 test('a wrong password gives one message', async () => {
-  await db.createCustomer({ phone: '+251911111111' });
+  await db.createCustomer({ phone: '+251960000001' });
   const client = ctx.client();
 
   const wrong = await client.post('/api/customer/auth/login', {
-    phone: '+251911111111',
+    phone: '+251960000001',
     password: 'Nope#12345',
   });
   const unknown = await client.post('/api/customer/auth/login', {
@@ -119,7 +121,7 @@ test('a wrong password gives one message', async () => {
 
 test('staff and customer logins are separate', async () => {
   await db.createStaff({ username: 'amina', password: 'Secret#1234' });
-  await db.createCustomer({ phone: '+251911111111' });
+  await db.createCustomer({ phone: '+251960000001' });
 
   const onCustomer = await ctx.client().post('/api/customer/auth/login', {
     phone: 'amina',
@@ -129,7 +131,7 @@ test('staff and customer logins are separate', async () => {
   assert.equal(onCustomer.status, 422);
 
   const onStaff = await ctx.client().post('/api/auth/login', {
-    username: '+251911111111',
+    username: '+251960000001',
     password: 'Customer#1234',
   });
   assert.equal(onStaff.status, 422);
@@ -142,10 +144,10 @@ test('staff and customer logins are separate', async () => {
 });
 
 test('a customer cookie cannot open a staff route', async () => {
-  await db.createCustomer({ phone: '+251911111111' });
+  await db.createCustomer({ phone: '+251960000001' });
   const client = ctx.client();
   await client.post('/api/customer/auth/login', {
-    phone: '+251911111111',
+    phone: '+251960000001',
     password: 'Customer#1234',
   });
 

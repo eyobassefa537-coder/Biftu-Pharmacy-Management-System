@@ -1,17 +1,23 @@
 const { pool } = require('../config/db');
 const permissionService = require('../services/permissionService');
 const { ApiError, unauthorized, forbidden } = require('../utils/errors');
+const { destroy } = require('../utils/session');
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-/* The role and the active flag are read from the database on every request,
-   so a deactivated account or a role change takes effect at once. */
+/*
+ * The role, the active flag and the idle timeout are read from the database
+ * on every request, so a change in the database takes effect at once.
+ *
+ * The session also keeps the time of the last request. When more than the
+ * account timeout has passed, the session ends and the request is refused.
+ */
 async function currentStaff(req) {
   if (!req.session || !req.session.staff) return null;
 
   const [rows] = await pool.query(
     `SELECT u.id, u.full_name, u.username, u.is_active, u.must_change_password,
-            u.role_id, r.name AS role
+            u.role_id, u.totp_enabled, u.session_timeout_minutes, r.name AS role
      FROM users u
      JOIN roles r ON r.id = u.role_id
      WHERE u.id = ?`,
@@ -19,7 +25,18 @@ async function currentStaff(req) {
   );
 
   const staff = rows[0];
-  return staff && staff.is_active ? staff : null;
+  if (!staff || !staff.is_active) return null;
+
+  const timeoutMinutes = Math.min(480, Math.max(1, Number(staff.session_timeout_minutes) || 30));
+  const lastActive = Number(req.session.staff.lastActivity) || 0;
+
+  if (lastActive > 0 && Date.now() - lastActive > timeoutMinutes * 60000) {
+    await destroy(req);
+    return null;
+  }
+
+  req.session.staff.lastActivity = Date.now();
+  return staff;
 }
 
 function passwordNotChanged(staff) {

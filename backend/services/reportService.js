@@ -3,6 +3,7 @@
  * A report is a plain list plus a totals object. The browser prints it.
  */
 const { pool } = require('../config/db');
+const { pageParams, clampPager } = require('../utils/query');
 const inventoryService = require('./inventoryService');
 
 function dateRange(query) {
@@ -13,6 +14,24 @@ function dateRange(query) {
 
 function money(value) {
   return Number(Number(value || 0).toFixed(2));
+}
+
+function pagedArray(rows, query) {
+  const list = Array.isArray(rows) ? rows : [];
+  const pager = pageParams(query, 50, 100);
+  const page = clampPager(pager, list.length);
+  const total = list.length;
+  const pages = Math.max(1, Math.ceil(total / page.limit));
+  return {
+    rows: list.slice(page.offset, page.offset + page.limit),
+    page: page.page,
+    limit: page.limit,
+    total,
+    pages,
+    page_size: page.limit,
+    total_records: total,
+    total_pages: pages,
+  };
 }
 
 /* The completed refunds of one sale. It reads the refunds ledger once per
@@ -26,7 +45,13 @@ function withNet(row) {
   return { ...row, gross_total: gross, refund_total: refunded, net_total: money(gross - refunded) };
 }
 
-async function inventory() {
+async function inventory(query = {}) {
+  const pager = pageParams(query, 50, 100);
+  const [countRows] = await pool.query(
+    'SELECT COUNT(*) AS total FROM medicines WHERE is_active = 1'
+  );
+  const page = clampPager(pager, countRows[0].total);
+
   const [rows] = await pool.query(
     `SELECT m.id, m.code, m.name, m.generic_name, m.unit,
             COALESCE(c.name, 'Uncategorised') AS category,
@@ -44,39 +69,64 @@ async function inventory() {
        GROUP BY medicine_id
      ) st ON st.medicine_id = m.id
      WHERE m.is_active = 1
-     ORDER BY m.name ASC`
+     ORDER BY m.name ASC, m.id ASC
+     LIMIT ? OFFSET ?`,
+    [page.limit, page.offset]
   );
 
-  const totals = rows.reduce(
-    (sum, row) => ({
-      quantity: sum.quantity + Number(row.quantity),
-      cost_value: sum.cost_value + Number(row.cost_value),
-      retail_value: sum.retail_value + Number(row.retail_value),
-    }),
-    { quantity: 0, cost_value: 0, retail_value: 0 }
+  const [totalsRows] = await pool.query(
+    `SELECT COALESCE(SUM(COALESCE(st.qty, 0)), 0) AS quantity,
+            COALESCE(SUM(COALESCE(st.qty, 0) * m.purchase_cost), 0) AS cost_value,
+            COALESCE(SUM(COALESCE(st.qty, 0) * m.selling_price), 0) AS retail_value
+     FROM medicines m
+     LEFT JOIN (
+       SELECT medicine_id, SUM(quantity_available) AS qty
+       FROM medicine_batches
+       WHERE status = 'active' AND expiry_date >= CURDATE()
+       GROUP BY medicine_id
+     ) st ON st.medicine_id = m.id
+     WHERE m.is_active = 1`
   );
 
-  return { rows, totals };
+  const totals = {
+    quantity: Number(totalsRows[0].quantity),
+    cost_value: money(totalsRows[0].cost_value),
+    retail_value: money(totalsRows[0].retail_value),
+  };
+
+  const total = Number(countRows[0].total);
+  const pages = Math.max(1, Math.ceil(total / page.limit));
+  return {
+    rows,
+    totals,
+    page: page.page,
+    limit: page.limit,
+    total,
+    pages,
+    page_size: page.limit,
+    total_records: total,
+    total_pages: pages,
+  };
 }
 
-async function lowStock() {
+async function lowStock(query = {}) {
   const data = await inventoryService.alerts();
-  return { rows: data.low_stock };
+  return pagedArray(data.low_stock, query);
 }
 
-async function outOfStock() {
+async function outOfStock(query = {}) {
   const data = await inventoryService.alerts();
-  return { rows: data.out_of_stock };
+  return pagedArray(data.out_of_stock, query);
 }
 
-async function expired() {
+async function expired(query = {}) {
   const data = await inventoryService.alerts();
-  return { rows: data.expired };
+  return pagedArray(data.expired, query);
 }
 
-async function expiring() {
+async function expiring(query = {}) {
   const data = await inventoryService.alerts();
-  return { rows: data.expiring, alert_days: data.expiry_alert_days };
+  return { ...pagedArray(data.expiring, query), alert_days: data.expiry_alert_days };
 }
 
 async function movements(query) {
@@ -101,6 +151,13 @@ async function movements(query) {
   }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
+  const pager = pageParams(query, 50, 100);
+  const [countRows] = await pool.query(
+    `SELECT COUNT(*) AS total FROM stock_movements sm JOIN medicines m ON m.id = sm.medicine_id ${whereSql}`,
+    params
+  );
+  const page = clampPager(pager, countRows[0].total);
+
   const [rows] = await pool.query(
     `SELECT sm.id, sm.created_at, m.code, m.name AS medicine_name, sm.type,
             sm.quantity_change, sm.quantity_before, sm.quantity_after, sm.reason,
@@ -109,21 +166,37 @@ async function movements(query) {
      JOIN medicines m ON m.id = sm.medicine_id
      LEFT JOIN users u ON u.id = sm.user_id
      ${whereSql}
-     ORDER BY sm.id DESC LIMIT 5000`,
+     ORDER BY sm.id DESC
+     LIMIT ? OFFSET ?`,
+    [...params, page.limit, page.offset]
+  );
+
+  const [totalsRows] = await pool.query(
+    `SELECT COALESCE(SUM(CASE WHEN sm.quantity_change > 0 THEN sm.quantity_change ELSE 0 END), 0) AS total_in,
+            COALESCE(SUM(CASE WHEN sm.quantity_change < 0 THEN -sm.quantity_change ELSE 0 END), 0) AS total_out
+     FROM stock_movements sm
+     ${whereSql}`,
     params
   );
 
-  const totals = rows.reduce(
-    (sum, row) => {
-      const change = Number(row.quantity_change);
-      if (change > 0) sum.in += change;
-      else sum.out += Math.abs(change);
-      return sum;
-    },
-    { in: 0, out: 0 }
-  );
+  const totals = {
+    in: Number(totalsRows[0].total_in),
+    out: Number(totalsRows[0].total_out),
+  };
 
-  return { rows, totals };
+  const total = Number(countRows[0].total);
+  const pages = Math.max(1, Math.ceil(total / page.limit));
+  return {
+    rows,
+    totals,
+    page: page.page,
+    limit: page.limit,
+    total,
+    pages,
+    page_size: page.limit,
+    total_records: total,
+    total_pages: pages,
+  };
 }
 
 async function sales(query) {
@@ -140,14 +213,19 @@ async function sales(query) {
   }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
+  const pager = pageParams(query, 50, 100);
+  const [countRows] = await pool.query(`SELECT COUNT(*) AS total FROM sales s ${whereSql}`, params);
+  const page = clampPager(pager, countRows[0].total);
+
   const [rows] = await pool.query(
     `SELECT s.id, s.receipt_no, s.created_at, s.status, s.subtotal, s.discount, s.total,
             u.full_name AS staff_name,
             (SELECT COUNT(*) FROM sale_items si WHERE si.sale_id = s.id) AS line_count,
             ${REFUND_OF_SALE} AS refund_total
      FROM sales s LEFT JOIN users u ON u.id = s.staff_id
-     ${whereSql} ORDER BY s.id DESC LIMIT 5000`,
-    params
+     ${whereSql} ORDER BY s.id DESC
+     LIMIT ? OFFSET ?`,
+    [...params, page.limit, page.offset]
   );
 
   const periodSelect = (label) =>
@@ -187,26 +265,32 @@ async function sales(query) {
     params
   );
 
-  const totals = rows.reduce(
-    (sum, row) => {
-      if (row.status === 'cancelled') {
-        sum.cancelled_count += 1;
-        return sum;
-      }
-      sum.sale_count += 1;
-      sum.subtotal += Number(row.subtotal);
-      sum.discount += Number(row.discount);
-      sum.gross_total += Number(row.total);
-      sum.refund_total += Number(row.refund_total);
-      return sum;
-    },
-    { sale_count: 0, cancelled_count: 0, subtotal: 0, discount: 0, gross_total: 0, refund_total: 0 }
+  const [totalsRows] = await pool.query(
+    `SELECT COALESCE(SUM(CASE WHEN s.status <> 'cancelled' THEN 1 ELSE 0 END), 0) AS sale_count,
+            COALESCE(SUM(CASE WHEN s.status = 'cancelled' THEN 1 ELSE 0 END), 0) AS cancelled_count,
+            COALESCE(SUM(CASE WHEN s.status <> 'cancelled' THEN s.subtotal ELSE 0 END), 0) AS subtotal,
+            COALESCE(SUM(CASE WHEN s.status <> 'cancelled' THEN s.discount ELSE 0 END), 0) AS discount,
+            COALESCE(SUM(CASE WHEN s.status <> 'cancelled' THEN s.total ELSE 0 END), 0) AS gross_total
+     FROM sales s ${whereSql}`,
+    params
+  );
+  const refundWhere = whereSql ? `${whereSql} AND s.status <> 'cancelled'` : 'WHERE s.status <> \'cancelled\'';
+  const [refundRows] = await pool.query(
+    `SELECT COALESCE(SUM(rf.amount), 0) AS refund_total
+     FROM refunds rf JOIN sales s ON s.id = rf.sale_id
+     ${refundWhere}`,
+    params
   );
 
-  totals.subtotal = money(totals.subtotal);
-  totals.discount = money(totals.discount);
-  totals.gross_total = money(totals.gross_total);
-  totals.refund_total = money(totals.refund_total);
+  const t = totalsRows[0];
+  const totals = {
+    sale_count: Number(t.sale_count),
+    cancelled_count: Number(t.cancelled_count),
+    subtotal: money(t.subtotal),
+    discount: money(t.discount),
+    gross_total: money(t.gross_total),
+    refund_total: money(refundRows[0].refund_total),
+  };
   /* `total` stays the net value, so the dashboard and the report agree. */
   totals.net_total = money(totals.gross_total - totals.refund_total);
   totals.total = totals.net_total;
@@ -218,7 +302,23 @@ async function sales(query) {
     return { ...row, gross_total: gross, refund_total: refunded, net_total: money(gross - refunded) };
   });
 
-  return { rows: saleRows, totals, daily, weekly, monthly, best };
+  const total = Number(countRows[0].total);
+  const pages = Math.max(1, Math.ceil(total / page.limit));
+  return {
+    rows: saleRows,
+    totals,
+    daily,
+    weekly,
+    monthly,
+    best,
+    page: page.page,
+    limit: page.limit,
+    total,
+    pages,
+    page_size: page.limit,
+    total_records: total,
+    total_pages: pages,
+  };
 }
 
 async function purchases(query) {
@@ -235,24 +335,69 @@ async function purchases(query) {
   }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
+  const pager = pageParams(query, 50, 100);
+  const [countRows] = await pool.query(
+    `SELECT COUNT(*) AS total FROM purchases p JOIN suppliers s ON s.id = p.supplier_id ${whereSql}`,
+    params
+  );
+  const page = clampPager(pager, countRows[0].total);
+
   const [rows] = await pool.query(
     `SELECT p.id, p.po_number, p.supplier_invoice_no, p.order_date, p.received_date,
             p.total, s.name AS supplier_name
      FROM purchases p JOIN suppliers s ON s.id = p.supplier_id
-     ${whereSql} ORDER BY p.id DESC LIMIT 5000`,
+     ${whereSql} ORDER BY p.id DESC
+     LIMIT ? OFFSET ?`,
+    [...params, page.limit, page.offset]
+  );
+
+  const [totalsRows] = await pool.query(
+    `SELECT COUNT(*) AS count, COALESCE(SUM(p.total), 0) AS total
+     FROM purchases p JOIN suppliers s ON s.id = p.supplier_id
+     ${whereSql}`,
     params
   );
 
-  const totals = rows.reduce(
-    (sum, row) => ({ count: sum.count + 1, total: sum.total + Number(row.total) }),
-    { count: 0, total: 0 }
-  );
+  const totals = {
+    count: Number(totalsRows[0].count),
+    total: money(totalsRows[0].total),
+  };
 
-  return { rows, totals };
+  const total = Number(countRows[0].total);
+  const pages = Math.max(1, Math.ceil(total / page.limit));
+  return {
+    rows,
+    totals,
+    page: page.page,
+    limit: page.limit,
+    total,
+    pages,
+    page_size: page.limit,
+    total_records: total,
+    total_pages: pages,
+  };
 }
 
-async function valuation() {
-  return inventoryService.valuation();
+async function valuation(query = {}) {
+  const data = await inventoryService.valuation();
+  const rows = data.categories || [];
+  const pager = pageParams(query, 50, 100);
+  const page = clampPager(pager, rows.length);
+  const total = rows.length;
+  const pages = Math.max(1, Math.ceil(total / page.limit));
+  const pagedRows = rows.slice(page.offset, page.offset + page.limit);
+  return {
+    categories: pagedRows,
+    rows: pagedRows,
+    totals: data.totals,
+    page: page.page,
+    limit: page.limit,
+    total,
+    pages,
+    page_size: page.limit,
+    total_records: total,
+    total_pages: pages,
+  };
 }
 
 module.exports = {

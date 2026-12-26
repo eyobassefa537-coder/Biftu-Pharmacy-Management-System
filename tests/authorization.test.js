@@ -62,7 +62,7 @@ test('the permission matrix matches the seed', async () => {
 
   assert.equal(counts.owner, 23);
   assert.equal(counts.pharmacist, 18);
-  assert.equal(counts.cashier, 5);
+  assert.equal(counts.cashier, 6);
   assert.equal(counts.inventory_manager, 12);
 });
 
@@ -94,6 +94,7 @@ test('the me route returns the permission codes of the role', async () => {
   assert.deepEqual(res.body.permissions.sort(), [
     'medicines.view',
     'notifications.view',
+    'orders.review',
     'returns.view',
     'sales.create',
     'sales.view',

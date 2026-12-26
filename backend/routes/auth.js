@@ -19,7 +19,26 @@ const loginRules = [
     .withMessage('Enter your password.'),
 ];
 
+const codeRules = [
+  body('code')
+    .isString()
+    .trim()
+    .matches(/^\d{6}$/)
+    .withMessage('Enter the 6-digit code from your authenticator app.'),
+];
+
 router.post('/login', loginRules, handleValidation, controller.login);
+router.post('/2fa/verify', codeRules, handleValidation, controller.verifyTwoFactor);
+router.post(
+  '/2fa/recover',
+  body('recovery_code')
+    .isString()
+    .trim()
+    .isLength({ min: 6, max: 40 })
+    .withMessage('Enter a recovery code.'),
+  handleValidation,
+  controller.recoverTwoFactor
+);
 router.post('/logout', controller.logout);
 
 router.get('/me', requireStaff({ allowDuringPasswordChange: true }), controller.me);
@@ -28,7 +47,10 @@ router.put(
   '/password',
   requireStaff({ allowDuringPasswordChange: true }),
   body('currentPassword').isString().isLength({ min: 1, max: 100 }).withMessage('Enter your current password.'),
-  body('newPassword').isString().isLength({ min: 8, max: 100 }).withMessage('The new password must have 8 to 100 characters.'),
+  body('newPassword')
+    .isString()
+    .isLength({ min: 12, max: 100 })
+    .withMessage('The new password must have 12 to 100 characters.'),
   handleValidation,
   controller.changePassword
 );

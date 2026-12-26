@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0f766e">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <title>My Orders | Biftu Pharmacy</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body style="background: var(--bg);">
+  <div id="offline-banner" class="offline-banner hidden" role="status"></div>
+  <main style="max-width: 1040px; margin: 32px auto; padding: 0 16px;">
+    <div class="customer-top">
+      <div><strong>Biftu Pharmacy</strong><div class="muted small">My Orders</div></div>
+      <div class="spacer"></div>
+      <a class="btn secondary small" href="/customer-dashboard.html">← Medicines</a>
+      <a class="btn secondary small" href="/cart.html">Shopping Cart <span class="badge info" id="cart-count">0</span></a>
+      <button class="btn secondary small" id="logout-btn" type="button">Sign out</button>
+    </div>
+
+    <div id="notice" class="notice hidden" style="margin-top: 14px;"></div>
+    <div id="queued-box" style="margin-top: 14px;"></div>
+
+    <section class="card" style="margin-top: 14px;">
+      <div class="card-head"><h3>My orders</h3><div class="spacer"></div><span class="muted small" id="orders-summary"></span></div>
+      <div class="card-body" id="orders-box">Loading your orders…</div>
+    </section>
+  </main>
+
+  <div class="toasts" id="toasts" aria-live="assertive"></div>
+  <div id="modal-root"></div>
+
+  <script src="/js/ui.js"></script>
+  <script src="/js/customer-cart.js"></script>
+  <script src="/js/offline.js"></script>
+  <script src="/js/my-orders.js"></script>
+</body>
+</html>

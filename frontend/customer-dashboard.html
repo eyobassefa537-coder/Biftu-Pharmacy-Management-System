@@ -3,31 +3,277 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0f766e">
+  <link rel="manifest" href="/manifest.webmanifest">
   <title>Customer Dashboard | Biftu Pharmacy</title>
   <link rel="stylesheet" href="/css/style.css">
 </head>
-<body style="background: var(--bg);">
-  <main style="max-width: 920px; margin: 40px auto; padding: 0 16px;">
-    <section class="card">
-      <div class="card-head">
-        <h3>Customer Account</h3>
-        <div class="spacer"></div>
-        <button class="btn secondary small" id="logout-btn" type="button">Sign out</button>
+<body class="cust-body">
+  <div id="offline-banner" class="offline-banner hidden" role="status"></div>
+
+  <div class="cust-shell">
+    <header class="cust-top">
+      <div class="cust-brand">
+        <span class="brand-mark" aria-hidden="true">B+</span>
+        <div>
+          <strong>Biftu Pharmacy</strong>
+          <div class="muted small">Online Medicine Order</div>
+        </div>
       </div>
-      <div class="card-body" id="profile">Loading your account...</div>
+      <div class="spacer"></div>
+      <div class="customer-chip" id="customer-chip">
+        <div class="customer-avatar" aria-hidden="true">B</div>
+        <div class="small">
+          <strong id="chip-name">Customer</strong>
+          <div class="muted">Signed in</div>
+        </div>
+      </div>
+      <button class="btn secondary small notif-btn" id="notif-btn" type="button" aria-label="Notifications">
+        <span class="notif-bell" aria-hidden="true">&#128276;</span>
+        <span class="notif-btn-label">Notifications</span>
+        <span class="badge warn hidden" id="notif-count">0</span>
+      </button>
+      <button class="btn secondary small" id="profile-btn" type="button">My Profile</button>
+      <button class="btn secondary small" id="logout-btn" type="button">Sign out</button>
+    </header>
+
+    <section class="cust-hero">
+      <div class="cust-hero-copy">
+        <span class="cust-hero-tag">Biftu Pharmacy</span>
+        <h1>Order your medicines easily.</h1>
+        <p class="muted" id="hero-sub">Search medicines in stock, add them to your cart and send your order to the pharmacy. Pay by bank transfer with your receipt, pay online, or pay at pickup.</p>
+      </div>
+      <div class="cust-hero-points">
+        <span>Real pharmacy stock</span>
+        <span>Receipt sent with bank transfer orders</span>
+        <span>Delivery or pickup at the pharmacy</span>
+      </div>
     </section>
 
-    <section class="card" style="margin-top: 18px;">
-      <div class="card-head">
-        <h3>Order history</h3>
+    <section class="card cust-gallery-card" id="gallery-section">
+      <div class="card-head cust-gallery-head">
+        <div>
+          <h3>Medicine gallery</h3>
+          <div class="muted small">Only medicines that are available now are shown.</div>
+        </div>
+        <div class="spacer"></div>
+        <div class="search cust-search">
+          <input class="input" id="med-search" type="search" placeholder="Search name, generic, strength..." aria-label="Search medicines">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        </div>
       </div>
+      <div class="cat-chips" id="category-filter" role="group" aria-label="Filter by medicine category"></div>
       <div class="card-body">
-        <p class="muted">Order history is not available yet. Online ordering is not enabled for this pharmacy.</p>
+        <div id="med-gallery" class="med-gallery cust-gallery">Loading...</div>
+
+        <!-- All Orders and order actions sit at the BOTTOM of the gallery. -->
+        <div class="gallery-actions" id="gallery-actions">
+          <div class="gallery-actions-text">
+            <strong>Your order</strong>
+            <div class="muted small" id="gallery-cart-summary">Your cart is empty. Add medicines above, then review your cart or submit your order.</div>
+          </div>
+          <div class="gallery-actions-buttons">
+            <button class="btn secondary gallery-btn" id="change-order-btn" type="button">Review Cart</button>
+            <button class="btn primary gallery-btn" id="submit-order-btn" type="button">Submit Order</button>
+            <button class="btn secondary gallery-btn all-orders-btn" id="all-orders-btn" type="button">All Orders</button>
+            <button class="btn primary gallery-btn" id="upload-receipt-btn" type="button">Upload Payment Receipt</button>
+          </div>
+        </div>
       </div>
     </section>
-  </main>
+
+    <footer class="cust-foot muted small">
+      Biftu Pharmacy &middot; Prices, VAT, delivery fee and stock are checked again on the server when you submit an order.
+    </footer>
+  </div>
+
+  <!-- Floating cart handle: opens the cart popup from anywhere in the gallery. -->
+  <button class="cart-fab" id="cart-fab" type="button" aria-label="Open cart">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="9" cy="21" r="1"></circle><circle cx="20" cy="21" r="1"></circle>
+      <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path>
+    </svg>
+    <span>Cart</span>
+    <span class="badge info" id="cart-count">0</span>
+    <span class="cart-fab-total" id="cart-fab-total">0.00 ETB</span>
+  </button>
+
+  <!-- Cart and checkout popup -->
+  <div class="cust-overlay hidden" id="cart-popup" role="dialog" aria-modal="true" aria-labelledby="cart-popup-title">
+    <div class="cust-sheet wide">
+      <div class="cust-sheet-head">
+        <div>
+          <h3 id="cart-popup-title">Your Cart &amp; Checkout</h3>
+          <div class="muted small">Review your medicines, choose delivery or pickup and payment, then send your order.</div>
+        </div>
+        <button class="close" type="button" data-close-popup aria-label="Close">&times;</button>
+      </div>
+      <div class="cust-sheet-body">
+        <section class="cust-step" id="cart-step" aria-label="Review your order">
+          <div class="cust-step-head">
+            <span class="cust-step-no">1</span>
+            <h4>Review your order</h4>
+            <div class="spacer"></div>
+            <span class="muted small" id="cart-summary"></span>
+          </div>
+          <div id="cart-box" class="cart-box">Loading...</div>
+          <div class="checkout-totals" id="totals"></div>
+          <div class="btn-row cart-step-actions" style="margin-top: 14px;">
+            <button class="btn secondary" type="button" data-close-popup>Continue Shopping</button>
+            <button class="btn primary" id="proceed-checkout-btn" type="button">Proceed to Checkout</button>
+          </div>
+        </section>
+
+        <section class="cust-step" id="checkout" aria-label="Checkout">
+          <div class="cust-step-head">
+            <span class="cust-step-no">2</span>
+            <h4>Checkout</h4>
+          </div>
+
+          <div class="section-title" style="margin-top: 0;"><h2>Delivery or pickup</h2></div>
+          <div class="choice-grid" role="radiogroup" aria-label="Delivery or pickup">
+            <label class="choice-card" id="fulfill-option-delivery">
+              <input type="radio" name="fulfillment" value="delivery" id="fulfill-delivery" checked>
+              <span><strong>Deliver to my address</strong><span class="small muted">The pharmacy sends the medicines to your address.</span></span>
+            </label>
+            <label class="choice-card" id="fulfill-option-pickup">
+              <input type="radio" name="fulfillment" value="pickup" id="fulfill-pickup">
+              <span><strong>Pick up at the pharmacy</strong><span class="small muted">Collect the order yourself. No delivery fee.</span></span>
+            </label>
+          </div>
+          <div id="pickup-info" class="notice hidden" style="margin-top: 8px;"></div>
+          <div id="fulfillment-hint" class="hint" style="margin-top: 6px;"></div>
+
+          <div class="form-grid" style="margin-top: 10px;">
+            <div class="field"><label for="co-name">Full name *</label><input class="input" id="co-name" maxlength="120" autocomplete="name"></div>
+            <div class="field"><label for="co-phone">Phone number *</label><input class="input" id="co-phone" type="tel" maxlength="40" autocomplete="tel" placeholder="09xxxxxxxx"></div>
+            <div class="field delivery-only"><label for="co-city">City or town *</label><input class="input" id="co-city" maxlength="100" placeholder="e.g. Jimma"></div>
+            <div class="field delivery-only"><label for="co-area">Area / sub-city / woreda *</label><input class="input" id="co-area" maxlength="120" placeholder="e.g. Hermata Merkato"></div>
+            <div class="field span-2 delivery-only"><label for="co-address">Address detail (kebele, street, house number, landmark) *</label><input class="input" id="co-address" maxlength="255" placeholder="e.g. Kebele 04, near the bus station, blue gate"></div>
+            <div class="field span-2"><label for="co-note">Order note (optional)</label><input class="input" id="co-note" maxlength="255" placeholder="e.g. Call when you arrive"></div>
+          </div>
+
+          <div class="section-title" style="margin-top: 12px;"><h2>Payment</h2></div>
+          <div class="pay-options">
+            <label class="pay-option" id="pay-option-bank">
+              <input type="radio" name="payment" value="bank_transfer" id="pay-bank">
+              <span><strong>Bank transfer</strong> — transfer the total to the pharmacy bank account and upload your bank receipt here. Your order goes to the pharmacy together with the receipt. The payment is approved after the pharmacy checks it.</span>
+            </label>
+            <label class="pay-option" id="pay-option-online">
+              <input type="radio" name="payment" value="online" id="pay-online">
+              <span><strong>Pay online</strong> — bank card, bank account or Telebirr through Chapa. The money goes to the pharmacy account.</span>
+            </label>
+            <label class="pay-option" id="pay-option-pickup">
+              <input type="radio" name="payment" value="pickup" id="pay-pickup" checked>
+              <span><strong>Pay at pickup / on delivery</strong> — reserve the order now and pay the pharmacy directly. The payment is recorded after the pharmacy confirms it.</span>
+            </label>
+          </div>
+
+          <div id="bank-details" class="notice hidden" style="margin-top: 8px;"></div>
+          <div id="bank-proof-fields" class="hidden bank-proof-box" style="margin-top: 10px;">
+            <div class="bank-proof-title">Transfer receipt <span class="badge warn">Required for bank transfer</span></div>
+            <p class="muted small">After you transfer the money, add the bank reference and your receipt here. The pharmacy cashier receives the receipt with your order and verifies it before the payment is approved.</p>
+            <div class="form-grid">
+              <div class="field"><label for="bp-reference">Bank transaction / reference number *</label><input class="input" id="bp-reference" maxlength="100" placeholder="Reference on the bank receipt"></div>
+              <div class="field"><label for="bp-amount">Transferred amount (ETB) *</label><input class="input" id="bp-amount" type="number" min="0" step="0.01" placeholder="Amount you transferred"></div>
+              <div class="field span-2"><label for="bp-description">Payment description (optional)</label><input class="input" id="bp-description" maxlength="500" placeholder="Optional note about the transfer"></div>
+              <div class="field span-2">
+                <label for="bp-file">Bank receipt file (JPG, JPEG, PNG, WEBP or PDF, max 5 MB) *</label>
+                <div class="receipt-picker">
+                  <input class="input" id="bp-file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf">
+                  <button class="btn secondary small hidden" id="bp-replace-btn" type="button">Replace receipt</button>
+                </div>
+                <div class="hint" id="bp-file-name">Choose a clear photo or scan of your bank receipt.</div>
+                <div id="bp-preview" class="receipt-preview hidden" aria-live="polite"></div>
+              </div>
+            </div>
+          </div>
+          <div class="form-error hidden" id="pay-info"></div>
+
+          <div class="checkout-summary" id="checkout-summary"></div>
+          <div class="form-error hidden" id="checkout-error" role="alert"></div>
+
+          <div class="btn-row" style="margin-top: 14px;">
+            <button class="btn primary btn-lg" id="place-btn" type="button">Submit Order</button>
+            <button class="btn secondary" type="button" data-close-popup>Keep shopping</button>
+            <a class="btn ghost small" href="/cart.html">Open full cart page</a>
+          </div>
+          <p class="muted small" style="margin-top: 8px;">The pharmacy reviews each order before it is approved. Prices, delivery fee, VAT and stock are checked again on the server. A bank transfer is never marked paid until the pharmacy verifies your receipt.</p>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- All orders popup -->
+  <div class="cust-overlay hidden" id="orders-popup" role="dialog" aria-modal="true" aria-labelledby="orders-popup-title">
+    <div class="cust-sheet wide">
+      <div class="cust-sheet-head">
+        <div>
+          <h3 id="orders-popup-title">All Orders</h3>
+          <div class="muted small">Track your orders, payment and bank receipt status.</div>
+        </div>
+        <div class="spacer"></div>
+        <span class="muted small" id="orders-summary"></span>
+        <button class="btn secondary small" type="button" id="orders-refresh">Refresh</button>
+        <button class="close" type="button" data-close-popup aria-label="Close">&times;</button>
+      </div>
+      <div class="cust-sheet-body">
+        <div id="notice" class="notice hidden" style="margin-bottom: 12px;"></div>
+        <div id="queued-box"></div>
+        <div id="orders-box">Loading your orders...</div>
+        <div class="btn-row" style="margin-top: 12px;">
+          <button class="btn secondary" type="button" data-close-popup>Back to medicine gallery</button>
+          <a class="btn ghost small" href="/my-orders.html">Open full orders page</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Customer notifications popup -->
+  <div class="cust-overlay hidden" id="notif-popup" role="dialog" aria-modal="true" aria-labelledby="notif-popup-title">
+    <div class="cust-sheet">
+      <div class="cust-sheet-head">
+        <div>
+          <h3 id="notif-popup-title">Notifications</h3>
+          <div class="muted small">Order and payment updates from the pharmacy.</div>
+        </div>
+        <button class="close" type="button" data-close-popup aria-label="Close">&times;</button>
+      </div>
+      <div class="cust-sheet-body">
+        <div id="notif-list">Loading…</div>
+        <div class="btn-row" style="margin-top: 12px;">
+          <button class="btn secondary" type="button" data-close-popup>Back to medicine gallery</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Profile popup: account information lives here, not on the main dashboard -->
+  <div class="cust-overlay hidden" id="profile-popup" role="dialog" aria-modal="true" aria-labelledby="profile-popup-title">
+    <div class="cust-sheet">
+      <div class="cust-sheet-head">
+        <div>
+          <h3 id="profile-popup-title">My Profile</h3>
+          <div class="muted small">Your account information is used to fill your checkout form.</div>
+        </div>
+        <button class="close" type="button" data-close-popup aria-label="Close">&times;</button>
+      </div>
+      <div class="cust-sheet-body">
+        <div id="profile">Loading your account...</div>
+        <p class="muted small" style="margin-top: 10px;">To change your phone number or account details, contact the pharmacy.</p>
+        <div class="btn-row" style="margin-top: 12px;">
+          <button class="btn secondary" type="button" data-close-popup>Back to medicine gallery</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="assertive"></div>
+  <div id="modal-root"></div>
 
   <script src="/js/ui.js"></script>
+  <script src="/js/customer-cart.js"></script>
+  <script src="/js/offline.js"></script>
   <script src="/js/customer-dashboard.js"></script>
 </body>
 </html>

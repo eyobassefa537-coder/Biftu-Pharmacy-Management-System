@@ -25,12 +25,12 @@ test.beforeEach(async () => {
 
 test('staff and customer sessions go to different tables', async () => {
   await db.createStaff({ username: 'amina' });
-  await db.createCustomer({ phone: '+251911111111' });
+  await db.createCustomer({ phone: '+251930000001' });
   const client = ctx.client();
 
   await client.post('/api/auth/login', { username: 'amina', password: 'Secret#1234' });
   await client.post('/api/customer/auth/login', {
-    phone: '+251911111111',
+    phone: '+251930000001',
     password: 'Customer#1234',
   });
 
@@ -43,12 +43,12 @@ test('staff and customer sessions go to different tables', async () => {
 
 test('both logins can be active in one browser', async () => {
   await db.createStaff({ username: 'amina' });
-  await db.createCustomer({ phone: '+251911111111' });
+  await db.createCustomer({ phone: '+251930000001' });
   const client = ctx.client();
 
   await client.post('/api/auth/login', { username: 'amina', password: 'Secret#1234' });
   await client.post('/api/customer/auth/login', {
-    phone: '+251911111111',
+    phone: '+251930000001',
     password: 'Customer#1234',
   });
 
@@ -136,10 +136,10 @@ test('a same-origin state change is allowed', async () => {
 });
 
 test('logout clears the customer cookie too', async () => {
-  await db.createCustomer({ phone: '+251911111111' });
+  await db.createCustomer({ phone: '+251930000001' });
   const client = ctx.client();
   await client.post('/api/customer/auth/login', {
-    phone: '+251911111111',
+    phone: '+251930000001',
     password: 'Customer#1234',
   });
 

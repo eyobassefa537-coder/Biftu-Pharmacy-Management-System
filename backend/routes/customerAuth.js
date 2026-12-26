@@ -30,5 +30,6 @@ router.post(
 
 router.post('/logout', controller.logout);
 router.get('/me', requireCustomer, controller.me);
+router.get('/medicines', requireCustomer, controller.medicines);
 
 module.exports = router;

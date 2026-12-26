@@ -18,4 +18,12 @@ router.get('/sales', requirePermission('reports.view'), controller.sales);
 router.get('/purchases', requirePermission('purchases.view'), controller.purchases);
 router.get('/valuation', requirePermission('reports.finance'), controller.valuation);
 
+/* Medicine sales analytics: the graphs, the ranking and the popup. */
+router.get('/analytics/medicines/:id', requirePermission('reports.view'), controller.medicineAnalytics);
+router.get('/analytics', requirePermission('reports.view'), controller.analytics);
+router.get('/slow-moving', requirePermission('reports.view'), controller.slowMoving);
+router.get('/no-sales', requirePermission('reports.view'), controller.noSales);
+/* Money kept, VAT taken out, cost and profit. */
+router.get('/profit', requirePermission('reports.finance'), controller.profit);
+
 module.exports = router;

@@ -1,4 +1,5 @@
 const customerAuthService = require('../services/customerAuthService');
+const medicineService = require('../services/medicineService');
 const { createLoginLimiter } = require('../middleware/loginRateLimit');
 const { asyncHandler } = require('../utils/async');
 const { regenerate, save, destroy } = require('../utils/session');
@@ -52,6 +53,27 @@ const me = asyncHandler(async (req, res) => {
   res.json({ customer: await customerAuthService.profile(req.customer.id) });
 });
 
+const medicines = asyncHandler(async (req, res) => {
+  const result = await medicineService.list({ active: '1', limit: req.query.limit || 100, q: req.query.q });
+  const data = result.data.map(function (m) {
+    return {
+      id: m.id,
+      name: m.name,
+      generic_name: m.generic_name,
+      brand_name: m.brand_name,
+      dosage_form: m.dosage_form,
+      strength: m.strength,
+      unit: m.unit,
+      selling_price: m.selling_price,
+      stock_quantity: m.stock_quantity,
+      stock_status: m.stock_status,
+      image_url: m.image_url,
+      category_name: m.category_name,
+    };
+  });
+  res.json({ data: data, total: result.total });
+});
+
 const logout = asyncHandler(async (req, res) => {
   await destroy(req);
   res.clearCookie('biftu.cust.sid');
@@ -77,4 +99,4 @@ function resetLimiter() {
   registrationLimiter.reset();
 }
 
-module.exports = { register, login, me, logout, resetLimiter, registrationRateLimit };
+module.exports = { register, login, me, logout, resetLimiter, registrationRateLimit, medicines };

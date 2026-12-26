@@ -8,7 +8,24 @@
     return 'ref-' + Date.now() + '-' + Math.random().toString(16).slice(2);
   }
 
+  /* Shop facts for the receipt. They come from the settings page. */
+  var shop = null;
+
+  async function loadShop() {
+    try {
+      var res = await UI.api('/api/settings/receipt');
+      shop = res.data;
+    } catch (err) {
+      shop = null;
+    }
+    return shop;
+  }
+
   function receiptHtml(sale) {
+    var info = shop || {};
+    var vatRate = Number(sale.vat_rate || 0);
+    var vatAmount = Number(sale.vat_amount || 0);
+    var exclVat = Number(sale.subtotal_excl_vat !== undefined ? sale.subtotal_excl_vat : Number(sale.subtotal) - Number(sale.discount) - vatAmount);
     var rows = sale.items
       .map(function (item) {
         return (
@@ -25,8 +42,11 @@
 
     return (
       '<div class="receipt">' +
-      '<h2>Biftu Pharmacy</h2>' +
-      '<div class="r-sub">Jimma, Ethiopia</div>' +
+      '<h2>' + UI.esc(info.name || 'Biftu Pharmacy') + '</h2>' +
+      '<div class="r-sub">' + UI.esc(info.address || '') + '</div>' +
+      (info.phone ? '<div class="r-sub">Tel: ' + UI.esc(info.phone) + '</div>' : '') +
+      (info.tin ? '<div class="r-sub">TIN: ' + UI.esc(info.tin) + '</div>' : '') +
+      (info.receipt_header ? '<div class="r-note">' + UI.esc(info.receipt_header) + '</div>' : '') +
       '<div class="r-line"></div>' +
       '<table><tr><td>Receipt</td><td class="r-right">' + UI.esc(sale.receipt_no) + '</td></tr>' +
       '<tr><td>Date</td><td class="r-right">' + UI.formatDate(sale.created_at, true) + '</td></tr>' +
@@ -40,11 +60,16 @@
       (Number(sale.discount) > 0
         ? '<tr><td>Discount</td><td class="r-right">-' + UI.money(sale.discount) + '</td></tr>'
         : '') +
+      (vatAmount > 0
+        ? '<tr><td>Net before VAT</td><td class="r-right">' + UI.money(exclVat) + '</td></tr>' +
+          '<tr><td>VAT (' + vatRate + '%, included)</td><td class="r-right">' + UI.money(vatAmount) + '</td></tr>'
+        : '') +
       '<tr class="r-total"><td>Total</td><td class="r-right">' + UI.money(sale.total) + ' ETB</td></tr>' +
       (payment ? '<tr><td>Paid by</td><td class="r-right">' + UI.esc(payment.method) + '</td></tr>' : '') +
       '</table>' +
       '<div class="r-line"></div>' +
-      '<div class="r-note">Thank you. Keep this receipt.<br>Medicine is not returnable without it.</div>' +
+      '<div class="r-note">' + UI.esc(info.receipt_footer || 'Thank you. Keep this receipt.') +
+      '<br>Medicine is not returnable without this receipt.</div>' +
       '</div>'
     );
   }
@@ -88,8 +113,11 @@
       '<div class="totals">' +
       '<div class="row"><span>Subtotal</span><strong id="pos-sub">0.00 ETB</strong></div>' +
       '<div class="row"><span>Discount</span><input class="input" id="pos-discount" type="number" min="0" step="0.01" value="0" style="width:110px;text-align:right"></div>' +
+      '<div class="row hidden" id="pos-vat-row"><span id="pos-vat-label">VAT</span><strong id="pos-vat">0.00 ETB</strong></div>' +
       '<div class="row grand"><span>Total</span><strong id="pos-total">0.00 ETB</strong></div>' +
       '</div>' +
+      '<div class="pos-note"><label for="pos-note" class="muted small">Note on this sale (optional)</label>' +
+      '<textarea class="input" id="pos-note" maxlength="500" placeholder="e.g. customer phone order"></textarea></div>' +
       '<div class="checkout-fields">' +
       '<div class="field span-2" style="grid-column:span 2"><label for="pos-method">Payment</label>' +
       '<select class="input" id="pos-method">' +
@@ -109,6 +137,11 @@
     var discountInput = container.querySelector('#pos-discount');
     var payBtn = container.querySelector('#pos-pay');
     var countEl = container.querySelector('#pos-count');
+    var vatRow = container.querySelector('#pos-vat-row');
+    var vatLabel = container.querySelector('#pos-vat-label');
+    var vatEl = container.querySelector('#pos-vat');
+    var noteInput = container.querySelector('#pos-note');
+    var vatRate = 0;
 
     function subtotal() {
       var sum = 0;
@@ -122,9 +155,16 @@
       var sub = subtotal();
       var discount = Math.min(Math.max(Number(discountInput.value) || 0, 0), sub);
       var total = Math.round((sub - discount) * 100) / 100;
+      /* The shelf price includes VAT. The VAT part is shown, not added. */
+      var vat = vatRate > 0 ? Math.round(((total * vatRate) / (100 + vatRate)) * 100) / 100 : 0;
       subEl.textContent = UI.money(sub) + ' ETB';
       totalEl.textContent = UI.money(total) + ' ETB';
-      return { sub: sub, discount: discount, total: total };
+      vatRow.classList.toggle('hidden', vatRate <= 0);
+      if (vatRate > 0) {
+        vatLabel.textContent = 'VAT (' + vatRate + '%, included)';
+        vatEl.textContent = UI.money(vat) + ' ETB';
+      }
+      return { sub: sub, discount: discount, total: total, vat: vat };
     }
 
     function renderCart() {
@@ -136,6 +176,7 @@
             var med = line.medicine;
             return (
               '<div class="cart-line" data-line="' + med.id + '">' +
+              '<div class="cl-img">' + UI.medicineImage(med) + '</div>' +
               '<div><div class="cl-name">' + UI.esc(med.name) + '</div>' +
               '<div class="cl-meta">' + UI.esc(med.code) + ' · ' + UI.money(med.selling_price) + ' ETB · ' +
               med.stock_quantity + ' left</div></div>' +
@@ -165,6 +206,7 @@
           var out = med.stock_quantity <= 0;
           return (
             '<div class="pos-item' + (out ? ' out' : '') + '" data-pick="' + med.id + '">' +
+            '<div class="pi-img">' + UI.medicineImage(med) + '</div>' +
             '<div><div class="pi-name">' + UI.esc(med.name) + '</div>' +
             '<div class="pi-meta">' + UI.esc(med.code) + ' · ' + UI.esc(med.unit) +
             ' · ' + (out ? 'Out of stock' : med.stock_quantity + ' left') + '</div></div>' +
@@ -181,19 +223,47 @@
             return m.id === id;
           });
           if (!med || med.stock_quantity <= 0) return;
-          var line = cart.get(id);
+          openConfirm(med);
+        });
+      });
+
+      function openConfirm(med) {
+        var modal = UI.openModal({
+          title: 'Confirm medicine',
+          body:
+            '<div style="display:flex;gap:12px;align-items:flex-start">' +
+            '<div>' + UI.medicineImage(med, 'lg') + '</div>' +
+            '<div>' +
+            '<div class="stat-line"><span>Name</span><strong>' + UI.esc(med.name) + '</strong></div>' +
+            '<div class="stat-line"><span>Brand</span><strong>' + UI.esc(med.brand_name || '—') + '</strong></div>' +
+            '<div class="stat-line"><span>Strength</span><strong>' + UI.esc(med.strength || '—') + '</strong></div>' +
+            '<div class="stat-line"><span>Form</span><strong>' + UI.esc(med.dosage_form || '—') + '</strong></div>' +
+            '<div class="stat-line"><span>Stock</span><strong>' + med.stock_quantity + ' ' + UI.esc(med.unit) + '</strong></div>' +
+            '<div class="stat-line"><span>Price</span><strong>' + UI.money(med.selling_price) + ' ETB</strong></div>' +
+            '</div></div>' +
+            '<div class="field" style="margin-top:12px"><label for="confirm-qty">Quantity</label>' +
+            '<input class="input" id="confirm-qty" type="number" min="1" max="' + med.stock_quantity + '" value="1"></div>',
+          footer:
+            '<button class="btn secondary" type="button" data-act="cancel">Cancel</button>' +
+            '<button class="btn primary" type="button" data-act="add">Add to cart</button>',
+        });
+        modal.querySelector('[data-act="cancel"]').addEventListener('click', UI.closeModal);
+        modal.querySelector('[data-act="add"]').addEventListener('click', function () {
+          var qty = Math.max(1, Math.min(med.stock_quantity, Number(modal.querySelector('#confirm-qty').value) || 1));
+          var line = cart.get(med.id);
           if (line) {
-            if (line.qty >= med.stock_quantity) {
+            if (line.qty + qty > med.stock_quantity) {
               UI.toast('Only ' + med.stock_quantity + ' in stock.', 'error');
               return;
             }
-            line.qty += 1;
+            line.qty += qty;
           } else {
-            cart.set(id, { medicine: med, qty: 1 });
+            cart.set(med.id, { medicine: med, qty: qty });
           }
+          UI.closeModal();
           renderCart();
         });
-      });
+      }
     }
 
     async function loadList(q) {
@@ -267,6 +337,7 @@
             }),
             discount: t.discount,
             payment_method: container.querySelector('#pos-method').value,
+            note: noteInput.value.trim().slice(0, 500),
           },
         });
 
@@ -344,6 +415,8 @@
       UI.toast('Sale saved. Stock updated.');
     }
 
+    var settings = await loadShop();
+    vatRate = settings && settings.vat_registered ? Number(settings.vat_rate) || 0 : 0;
     await loadList('');
     renderCart();
   };

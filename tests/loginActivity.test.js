@@ -54,9 +54,9 @@ test('a failed sign-in keeps the name tried and no user id', async () => {
 });
 
 test('a customer sign-in records the customer actor type', async () => {
-  const customer = await db.createCustomer({ phone: '+251911111111' });
+  const customer = await db.createCustomer({ phone: '+251950000001' });
   await ctx.client().post('/api/customer/auth/login', {
-    phone: '+251911111111',
+    phone: '+251950000001',
     password: 'Customer#1234',
   });
 

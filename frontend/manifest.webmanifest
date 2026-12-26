@@ -1,0 +1,17 @@
+{
+  "name": "Biftu Pharmacy Customer Portal",
+  "short_name": "Biftu Pharmacy",
+  "description": "Order medicines from Biftu Pharmacy in Jimma, Ethiopia.",
+  "start_url": "/customer-dashboard.html",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f8f6",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "/images/medicine-placeholder.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

@@ -12,11 +12,26 @@ const getPurchase = asyncHandler(async (req, res) => {
 
 const createPurchase = asyncHandler(async (req, res) => {
   const result = await purchaseService.createPurchase(req.body, req.staff, req.ip);
+  const draft = result.purchase && result.purchase.status === 'draft';
   res.status(result.duplicate ? 200 : 201).json({
     data: result.purchase,
     duplicate: result.duplicate,
-    message: result.duplicate ? 'This purchase was already saved.' : 'Purchase saved. Stock is updated.',
+    message: result.duplicate
+      ? 'This purchase was already saved.'
+      : draft
+        ? 'Purchase saved as a draft. Stock is not changed yet.'
+        : 'Purchase saved. Stock is updated.',
   });
+});
+
+const receivePurchase = asyncHandler(async (req, res) => {
+  const data = await purchaseService.receivePurchase(req.params.id, req.body, req.staff, req.ip);
+  res.json({ data, message: 'Goods received. Stock is updated.' });
+});
+
+const updatePayment = asyncHandler(async (req, res) => {
+  const data = await purchaseService.updatePayment(req.params.id, req.body, req.staff, req.ip);
+  res.json({ data, message: 'Payment saved.' });
 });
 
 const listSuppliers = asyncHandler(async (req, res) => {
@@ -41,6 +56,8 @@ module.exports = {
   listPurchases,
   getPurchase,
   createPurchase,
+  receivePurchase,
+  updatePayment,
   listSuppliers,
   getSupplier,
   createSupplier,

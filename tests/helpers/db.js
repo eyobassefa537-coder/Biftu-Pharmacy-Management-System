@@ -4,6 +4,7 @@
  * the migrations once, and empties the mutable tables between tests.
  */
 const path = require('path');
+const os = require('os');
 const { execFileSync } = require('child_process');
 
 const BACKEND_ROOT = path.join(__dirname, '..', '..', 'backend');
@@ -14,8 +15,13 @@ require(require.resolve('dotenv', { paths: [BACKEND_ROOT] })).config({
 });
 
 process.env.DB_NAME = process.env.TEST_DB_NAME || 'biftu_pharmacy_test';
+process.env.PROOF_UPLOAD_DIR =
+  process.env.PROOF_UPLOAD_DIR || path.join(os.tmpdir(), 'biftu-pharmacy-proof-tests');
 if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) {
   process.env.SESSION_SECRET = 'biftu-test-session-secret-0123456789abcdef';
+}
+if (!process.env.CUSTOMER_SESSION_SECRET || process.env.CUSTOMER_SESSION_SECRET.length < 32) {
+  process.env.CUSTOMER_SESSION_SECRET = 'biftu-test-customer-secret-0123456789abcdef';
 }
 
 let migrated = false;
@@ -34,6 +40,12 @@ const { pool } = require('../../backend/config/db');
 const { hashPassword } = require('../../backend/utils/passwords');
 
 const MUTABLE_TABLES = [
+  'order_payment_proofs',
+  'online_payments',
+  'order_status_history',
+  'order_items',
+  'orders',
+  'user_recovery_codes',
   'login_activity',
   'audit_logs',
   'notifications',
@@ -58,6 +70,12 @@ const MUTABLE_TABLES = [
 ];
 
 async function reset() {
+  /* Remove proof files written by an earlier test. */
+  try {
+    require('fs').rmSync(process.env.PROOF_UPLOAD_DIR, { recursive: true, force: true });
+  } catch {
+    /* ignore */
+  }
   const conn = await pool.getConnection();
   try {
     await conn.query('SET FOREIGN_KEY_CHECKS = 0');
@@ -65,6 +83,24 @@ async function reset() {
       await conn.query(`TRUNCATE TABLE \`${table}\``);
     }
     await conn.query('SET FOREIGN_KEY_CHECKS = 1');
+
+    /* The settings row is never truncated: the app needs it. Put it back to
+       the values of a fresh install, so a VAT test cannot change another test. */
+    await conn.query(
+      `INSERT IGNORE INTO pharmacy_settings (id, name, address, currency, expiry_alert_days, receipt_footer)
+       VALUES (1, 'Biftu Pharmacy', 'Jimma, Ethiopia', 'ETB', 90, 'Thank you. Keep medicines out of reach of children.')`
+    );
+    await conn.query(
+      `UPDATE pharmacy_settings
+       SET name = 'Biftu Pharmacy', address = 'Jimma, Ethiopia', phone = NULL, email = NULL,
+           tin = NULL, vat_registered = 0, vat_rate = 0, receipt_header = NULL,
+           receipt_footer = 'Thank you. Keep medicines out of reach of children.',
+           expiry_alert_days = 90, updated_by = NULL,
+           bank_name = NULL, bank_account_name = NULL, bank_account_number = NULL,
+           bank_branch = NULL, bank_transfer_instructions = NULL,
+           delivery_enabled = 1, delivery_fee = 0, free_delivery_threshold = NULL, min_order_amount = 0
+       WHERE id = 1`
+    );
   } finally {
     conn.release();
   }

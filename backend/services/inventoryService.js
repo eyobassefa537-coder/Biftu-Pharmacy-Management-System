@@ -26,6 +26,46 @@ function text(value, max) {
   return out ? out.slice(0, max) : null;
 }
 
+/* A stock change that was already saved with the same offline reference.
+   The retry gets the first answer and changes no stock again. */
+async function movementByReference(connOrPool, clientReference, kind) {
+  if (!clientReference) return null;
+  const [rows] = await connOrPool.query(
+    `SELECT sm.id, sm.medicine_id, m.name AS medicine_name, m.min_stock_level,
+            sm.batch_id, sm.quantity_change, sm.quantity_before, sm.quantity_after
+     FROM stock_movements sm
+     JOIN medicines m ON m.id = sm.medicine_id
+     WHERE sm.client_reference = ?`,
+    [clientReference]
+  );
+  if (rows.length === 0) return null;
+  const row = rows[0];
+  const after = Number(row.quantity_after);
+  const min = Number(row.min_stock_level) || 0;
+  if (kind === 'stockIn') {
+    return {
+      medicine_id: row.medicine_id,
+      medicine_name: row.medicine_name,
+      batch_id: row.batch_id,
+      quantity: Number(row.quantity_change),
+      previous_stock: Number(row.quantity_before),
+      remaining_stock: after,
+      stock_status: after <= 0 ? 'out_of_stock' : 'in_stock',
+      duplicate: true,
+    };
+  }
+  return {
+    medicine_id: row.medicine_id,
+    medicine_name: row.medicine_name,
+    quantity_change: Number(row.quantity_change),
+    previous_stock: Number(row.quantity_before),
+    remaining_stock: after,
+    batch_id: row.batch_id,
+    stock_status: after <= 0 ? 'out_of_stock' : after <= min ? 'low_stock' : 'in_stock',
+    duplicate: true,
+  };
+}
+
 /* Total usable stock of one medicine, inside the current transaction. */
 async function usableStock(conn, medicineId) {
   const [rows] = await conn.query(
@@ -106,15 +146,21 @@ async function stockIn(input, user, ip) {
   const quantity = Math.trunc(numberOr(input.quantity, 0));
   const expiryDate = input.expiry_date;
   const batchNumber = text(input.batch_number, 60) || `IN-${Date.now()}`;
+  const clientReference = text(input.client_reference, 64);
 
   if (!medicineId) throw new ApiError(400, 'Choose a medicine.', 'bad_request');
   if (quantity <= 0) throw new ApiError(400, 'The quantity must be 1 or more.', 'bad_request');
   if (!expiryDate) throw new ApiError(400, 'Give the expiry date.', 'bad_request');
 
-  return withTransaction(async (conn) => {
-    const [meds] = await conn.query('SELECT id, name, unit, purchase_cost, selling_price FROM medicines WHERE id = ?', [
-      medicineId,
-    ]);
+  try {
+    return await withTransaction(async (conn) => {
+      if (clientReference) {
+        const existing = await movementByReference(conn, clientReference, 'stockIn');
+        if (existing) return existing;
+      }
+      const [meds] = await conn.query('SELECT id, name, unit, purchase_cost, selling_price FROM medicines WHERE id = ?', [
+        medicineId,
+      ]);
     if (meds.length === 0) throw new ApiError(404, 'Medicine not found.', 'not_found');
 
     const before = await usableStock(conn, medicineId);
@@ -173,8 +219,8 @@ async function stockIn(input, user, ip) {
     await conn.query(
       `INSERT INTO stock_movements
         (medicine_id, batch_id, type, quantity_change, quantity_before, quantity_after,
-         reason, reference_type, reference_id, user_id)
-       VALUES (?, ?, 'purchase', ?, ?, ?, ?, 'stock_in', ?, ?)`,
+         reason, reference_type, reference_id, user_id, client_reference)
+       VALUES (?, ?, 'purchase', ?, ?, ?, ?, 'stock_in', ?, ?, ?)`,
       [
         medicineId,
         batchId,
@@ -184,6 +230,7 @@ async function stockIn(input, user, ip) {
         text(input.reason, 255) || 'Stock received',
         batchId,
         user.id,
+        clientReference,
       ]
     );
 
@@ -205,7 +252,14 @@ async function stockIn(input, user, ip) {
       remaining_stock: after,
       stock_status: after <= 0 ? 'out_of_stock' : 'in_stock',
     };
-  });
+    });
+  } catch (err) {
+    if (err && err.code === 'ER_DUP_ENTRY' && clientReference) {
+      const existing = await movementByReference(pool, clientReference, 'stockIn');
+      if (existing) return existing;
+    }
+    throw err;
+  }
 }
 
 /* A manual correction. A reason is required, and stock cannot go below zero. */
@@ -213,6 +267,7 @@ async function adjust(input, user, ip) {
   const medicineId = Number(input.medicine_id);
   const change = Math.trunc(numberOr(input.quantity_change, 0));
   const reason = text(input.reason, 255);
+  const clientReference = text(input.client_reference, 64);
 
   if (!medicineId) throw new ApiError(400, 'Choose a medicine.', 'bad_request');
   if (!change) throw new ApiError(400, 'The quantity change cannot be zero.', 'bad_request');
@@ -220,8 +275,13 @@ async function adjust(input, user, ip) {
     throw new ApiError(400, 'Give a reason for the adjustment.', 'bad_request');
   }
 
-  return withTransaction(async (conn) => {
-    const [meds] = await conn.query(
+  try {
+    return await withTransaction(async (conn) => {
+      if (clientReference) {
+        const existing = await movementByReference(conn, clientReference, 'adjust');
+        if (existing) return existing;
+      }
+      const [meds] = await conn.query(
       'SELECT id, name, min_stock_level FROM medicines WHERE id = ? FOR UPDATE',
       [medicineId]
     );
@@ -297,9 +357,9 @@ async function adjust(input, user, ip) {
     await conn.query(
       `INSERT INTO stock_movements
         (medicine_id, batch_id, type, quantity_change, quantity_before, quantity_after,
-         reason, reference_type, reference_id, user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'adjustment', NULL, ?)`,
-      [medicineId, batchId, change < 0 ? 'disposal' : 'adjustment', change, before, after, reason, user.id]
+         reason, reference_type, reference_id, user_id, client_reference)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'adjustment', NULL, ?, ?)`,
+      [medicineId, batchId, change < 0 ? 'disposal' : 'adjustment', change, before, after, reason, user.id, clientReference]
     );
 
     await audit(conn, {
@@ -322,7 +382,14 @@ async function adjust(input, user, ip) {
       stock_status:
         after <= 0 ? 'out_of_stock' : after <= Number(meds[0].min_stock_level) ? 'low_stock' : 'in_stock',
     };
-  });
+    });
+  } catch (err) {
+    if (err && err.code === 'ER_DUP_ENTRY' && clientReference) {
+      const existing = await movementByReference(pool, clientReference, 'adjust');
+      if (existing) return existing;
+    }
+    throw err;
+  }
 }
 
 async function alertSettings() {

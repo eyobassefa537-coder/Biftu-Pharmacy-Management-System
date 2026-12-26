@@ -156,6 +156,11 @@ Current migrations:
 | `004_medicine_code_and_sale_key.sql` | `medicines.code` unique key; `sales.client_reference` unique key for duplicate-sale protection. |
 | `005_returns_and_refunds.sql` | `returns.client_reference` and `returns.refund_reference`; the `refunds` money ledger; the `returns.view` permission. |
 | `006_integrity_keys_and_checks.sql` | `purchases.client_reference` unique key for duplicate-purchase protection; CHECK constraints that keep `medicine_batches` quantities at zero or more. |
+| `007_security_hardening.sql` | Security hardening columns and keys. |
+| `008_medicine_images.sql` | `medicines.image_url` for the medicine photos and label cards. |
+| `009_vat_tin_analytics.sql` | VAT/TIN settings, VAT on sales, purchase payment state. |
+| `010_online_orders.sql` | `orders`, `order_items`, `order_status_history`, `online_payments`. |
+| `011_bank_transfer_and_order_workflow.sql` | Pharmacy bank account fields; `bank_transfer` payment method; `pending_verification` payment state; order stages `preparing`, `ready`, `out_for_delivery`; delivery record fields; `order_payment_proofs` table. |
 
 Rules to keep:
 
@@ -179,13 +184,17 @@ The seed:
 - Uses the `owner` role. It stops if the roles table is empty.
 - Hashes the password with bcrypt, cost 12.
 - Sets `must_change_password = 1`, so the owner must set a new password at first sign-in.
-- Does nothing if the username already exists.
+- Does nothing when an active owner already exists.
 - Writes one row to `audit_logs` with the action `admin.seed`.
 - Creates **no** medicines, suppliers, categories or customers.
 
-Defaults if the variables are not set: username `admin`, password `Biftu@2026`, name `Pharmacy Owner`. The default password must not be used in production. Set `ADMIN_PASSWORD` before you run the seed on a live system.
+There is no default password. When `ADMIN_PASSWORD` is empty the seed creates
+nothing and points to `http://127.0.0.1:4000/setup.html`, where the first owner
+chooses the name, username and password. The setup route writes the audit action
+`owner.setup` and refuses a second owner.
 
-The seed is safe to run again. It only adds the account when the username is free.
+The seed is safe to run again. It adds the account only while no active owner
+exists and the username is free.
 
 ## 6. Check the result
 

@@ -69,8 +69,17 @@ async function main() {
     user: process.env.DB_USER || 'root',
     password: process.env.DB_PASSWORD || '',
     multipleStatements: true,
-    charset: 'utf8mb4',
-    allowPublicKeyRetrieval: isLocalHost,
+    
+     charset: 'utf8mb4',
+     ssl: isLocalHost
+      ? undefined
+     : {
+      minVersion: 'TLSv1.2',
+      rejectUnauthorized: true,
+       },
+       allowPublicKeyRetrieval: isLocalHost,
+
+
   });
 
   try {

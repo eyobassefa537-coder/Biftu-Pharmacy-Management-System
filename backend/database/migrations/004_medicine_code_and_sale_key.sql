@@ -8,9 +8,13 @@
 --       stock is never deducted twice.
 
 ALTER TABLE medicines
-  ADD COLUMN code VARCHAR(40) NULL AFTER id,
+  ADD COLUMN code VARCHAR(40) NULL AFTER id;
+
+ALTER TABLE medicines
   ADD UNIQUE KEY uq_medicines_code (code);
 
 ALTER TABLE sales
-  ADD COLUMN client_reference VARCHAR(64) NULL AFTER receipt_no,
+  ADD COLUMN client_reference VARCHAR(64) NULL AFTER receipt_no;
+
+ALTER TABLE sales
   ADD UNIQUE KEY uq_sales_client_reference (client_reference);

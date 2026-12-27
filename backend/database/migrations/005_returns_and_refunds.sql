@@ -8,11 +8,15 @@
 --   refund_reference: the mobile-money or bank reference of the refund.
 --   refunds:          one money row per refund, kept apart from the sale
 --                     payment so the payment history stays correct.
+ALTER TABLE returns
+  ADD COLUMN client_reference VARCHAR(64) NULL AFTER return_no;
 
 ALTER TABLE returns
-  ADD COLUMN client_reference VARCHAR(64) NULL AFTER return_no,
-  ADD COLUMN refund_reference VARCHAR(80) NULL AFTER refund_method,
+  ADD COLUMN refund_reference VARCHAR(80) NULL AFTER refund_method;
+
+ALTER TABLE returns
   ADD UNIQUE KEY uq_returns_client_reference (client_reference);
+
 
 CREATE TABLE IF NOT EXISTS refunds (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,

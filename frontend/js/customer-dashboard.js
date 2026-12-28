@@ -1160,7 +1160,7 @@
       }
       resetPlaceButton();
       closePopup(cartPopup);
-      if (payload.payment_method === 'bank_transfer') {
+      if (payload.payment_method === 'bank_transfer' && order.payment_status !== 'pending_verification') {
         showBankTransferConfirmation(order);
       } else {
         openOrdersPopup();

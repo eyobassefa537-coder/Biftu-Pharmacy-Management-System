@@ -4,27 +4,59 @@
 -- Additive only. Existing orders keep their status, payment state and totals.
 -- Bank account fields stay NULL until the owner enters the real details.
 -- No bank balance and no automatic bank confirmation is stored here.
+--
+-- One change per ALTER statement keeps the migration valid on TiDB.
 
 ALTER TABLE pharmacy_settings
-  ADD COLUMN bank_name VARCHAR(120) NULL AFTER receipt_header,
-  ADD COLUMN bank_account_name VARCHAR(150) NULL AFTER bank_name,
-  ADD COLUMN bank_account_number VARCHAR(60) NULL AFTER bank_account_name,
-  ADD COLUMN bank_branch VARCHAR(120) NULL AFTER bank_account_number,
+  ADD COLUMN bank_name VARCHAR(120) NULL AFTER receipt_header;
+
+ALTER TABLE pharmacy_settings
+  ADD COLUMN bank_account_name VARCHAR(150) NULL AFTER bank_name;
+
+ALTER TABLE pharmacy_settings
+  ADD COLUMN bank_account_number VARCHAR(60) NULL AFTER bank_account_name;
+
+ALTER TABLE pharmacy_settings
+  ADD COLUMN bank_branch VARCHAR(120) NULL AFTER bank_account_number;
+
+ALTER TABLE pharmacy_settings
   ADD COLUMN bank_transfer_instructions VARCHAR(500) NULL AFTER bank_branch;
 
 ALTER TABLE orders
-  MODIFY COLUMN status ENUM('pending', 'approved', 'preparing', 'ready', 'out_for_delivery', 'delivered', 'rejected', 'cancelled') NOT NULL DEFAULT 'pending',
-  MODIFY COLUMN payment_method ENUM('online', 'pickup', 'bank_transfer') NOT NULL DEFAULT 'online',
-  MODIFY COLUMN payment_status ENUM('unpaid', 'pending', 'pending_verification', 'paid', 'failed', 'refunded') NOT NULL DEFAULT 'unpaid',
-  ADD COLUMN payment_verified_by INT UNSIGNED NULL AFTER reviewed_at,
-  ADD COLUMN payment_verified_at DATETIME NULL AFTER payment_verified_by,
-  ADD COLUMN delivery_courier_name VARCHAR(120) NULL AFTER delivery_note,
-  ADD COLUMN delivery_courier_phone VARCHAR(40) NULL AFTER delivery_courier_name,
-  ADD COLUMN delivered_at DATETIME NULL AFTER delivery_courier_phone,
-  ADD COLUMN delivery_updated_by INT UNSIGNED NULL AFTER delivered_at,
-  ADD KEY idx_orders_payment_method (payment_method),
+  MODIFY COLUMN status ENUM('pending', 'approved', 'preparing', 'ready', 'out_for_delivery', 'delivered', 'rejected', 'cancelled') NOT NULL DEFAULT 'pending';
+
+ALTER TABLE orders
+  MODIFY COLUMN payment_method ENUM('online', 'pickup', 'bank_transfer') NOT NULL DEFAULT 'online';
+
+ALTER TABLE orders
+  MODIFY COLUMN payment_status ENUM('unpaid', 'pending', 'pending_verification', 'paid', 'failed', 'refunded') NOT NULL DEFAULT 'unpaid';
+
+ALTER TABLE orders
+  ADD COLUMN payment_verified_by INT UNSIGNED NULL AFTER reviewed_at;
+
+ALTER TABLE orders
+  ADD COLUMN payment_verified_at DATETIME NULL AFTER payment_verified_by;
+
+ALTER TABLE orders
+  ADD COLUMN delivery_courier_name VARCHAR(120) NULL AFTER delivery_note;
+
+ALTER TABLE orders
+  ADD COLUMN delivery_courier_phone VARCHAR(40) NULL AFTER delivery_courier_name;
+
+ALTER TABLE orders
+  ADD COLUMN delivered_at DATETIME NULL AFTER delivery_courier_phone;
+
+ALTER TABLE orders
+  ADD COLUMN delivery_updated_by INT UNSIGNED NULL AFTER delivered_at;
+
+ALTER TABLE orders
+  ADD KEY idx_orders_payment_method (payment_method);
+
+ALTER TABLE orders
   ADD CONSTRAINT fk_orders_payment_verifier
-    FOREIGN KEY (payment_verified_by) REFERENCES users (id) ON DELETE SET NULL,
+    FOREIGN KEY (payment_verified_by) REFERENCES users (id) ON DELETE SET NULL;
+
+ALTER TABLE orders
   ADD CONSTRAINT fk_orders_delivery_user
     FOREIGN KEY (delivery_updated_by) REFERENCES users (id) ON DELETE SET NULL;
 

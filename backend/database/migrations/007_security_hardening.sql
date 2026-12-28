@@ -8,15 +8,33 @@
 --  - password_changed_at: password age
 --  - user_recovery_codes: hashed, single-use recovery codes
 --  - login_activity.reason: why a login try was refused
+--
+-- One column per ALTER statement: TiDB validates every clause against the
+-- table before the statement runs, so a column cannot use AFTER on a column
+-- added in the same statement.
 
 ALTER TABLE users
-  ADD COLUMN failed_login_count SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER must_change_password,
-  ADD COLUMN lock_level TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER failed_login_count,
-  ADD COLUMN locked_until DATETIME NULL AFTER lock_level,
-  ADD COLUMN totp_secret VARCHAR(255) NULL AFTER locked_until,
-  ADD COLUMN totp_enabled TINYINT(1) NOT NULL DEFAULT 0 AFTER totp_secret,
-  ADD COLUMN totp_last_step INT UNSIGNED NULL AFTER totp_enabled,
-  ADD COLUMN session_timeout_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 30 AFTER totp_last_step,
+  ADD COLUMN failed_login_count SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER must_change_password;
+
+ALTER TABLE users
+  ADD COLUMN lock_level TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER failed_login_count;
+
+ALTER TABLE users
+  ADD COLUMN locked_until DATETIME NULL AFTER lock_level;
+
+ALTER TABLE users
+  ADD COLUMN totp_secret VARCHAR(255) NULL AFTER locked_until;
+
+ALTER TABLE users
+  ADD COLUMN totp_enabled TINYINT(1) NOT NULL DEFAULT 0 AFTER totp_secret;
+
+ALTER TABLE users
+  ADD COLUMN totp_last_step INT UNSIGNED NULL AFTER totp_enabled;
+
+ALTER TABLE users
+  ADD COLUMN session_timeout_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 30 AFTER totp_last_step;
+
+ALTER TABLE users
   ADD COLUMN password_changed_at DATETIME NULL AFTER session_timeout_minutes;
 
 ALTER TABLE login_activity

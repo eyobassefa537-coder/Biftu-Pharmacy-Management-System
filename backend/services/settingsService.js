@@ -20,6 +20,7 @@ const DEFAULTS = {
   phone: null,
   email: null,
   tin: null,
+  vat_number: null,
   vat_registered: 0,
   vat_rate: 0,
   logo_path: null,
@@ -80,9 +81,11 @@ async function receiptSettings() {
     phone: settings.phone,
     email: settings.email,
     tin: settings.tin,
+    vat_number: settings.vat_number,
     currency: settings.currency,
     vat_registered: settings.vat_registered,
     vat_rate: settings.vat_rate,
+    logo_path: settings.logo_path,
     receipt_header: settings.receipt_header,
     receipt_footer: settings.receipt_footer,
   };
@@ -145,13 +148,38 @@ function cleanEmail(value) {
   return email;
 }
 
+/* Logo: a local file path in this project, or a small image data URL saved in
+   the settings row. Remote URLs are refused so the image policy stays
+   "self" plus data images. */
+function cleanLogo(value) {
+  if (value === undefined) return undefined;
+  const logo = value === null ? '' : String(value).trim();
+  if (!logo) return null;
+  if (logo.length > 2000000) {
+    throw new ApiError(400, 'The logo image must be 1.5 MB or smaller.', 'invalid_logo');
+  }
+  if (/^\/images\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\.(?:svg|jpg|jpeg|png|webp)$/i.test(logo)) return logo;
+  if (/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(logo)) return logo;
+  throw new ApiError(400, 'The logo must be a PNG, JPEG or WebP image.', 'invalid_logo');
+}
+
+/* Load the saved settings row at startup. The row is created by migration
+   003; this confirms it can be read before the server accepts requests. */
+async function loadStartupSettings() {
+  const settings = await get();
+  return settings;
+}
+
 async function update(input, user, ip) {
   const current = await get();
 
   const name = text(input.name, 150) || current.name;
   if (name.length < 2) throw new ApiError(400, 'The pharmacy name is too short.', 'bad_request');
 
-  const vatRegistered = input.vat_registered === true || input.vat_registered === 1 || input.vat_registered === '1';
+  const vatRegistered =
+    input.vat_registered === undefined
+      ? current.vat_registered
+      : input.vat_registered === true || input.vat_registered === 1 || input.vat_registered === '1' || input.vat_registered === 'true';
   let vatRate = input.vat_rate === undefined || input.vat_rate === '' ? current.vat_rate : Number(input.vat_rate);
   if (!Number.isFinite(vatRate) || vatRate < 0 || vatRate > 100) {
     throw new ApiError(400, 'The VAT rate must be between 0 and 100.', 'invalid_vat_rate');
@@ -198,17 +226,23 @@ async function update(input, user, ip) {
     throw new ApiError(400, 'The minimum order amount must be 0 or more.', 'invalid_min_order');
   }
 
+  const keepText = (value, currentValue, max) =>
+    value === undefined ? currentValue : text(value, max);
+  const logoPath = cleanLogo(input.logo_path);
+
   const values = {
     name,
-    address: text(input.address, 255) || current.address,
-    phone: text(input.phone, 40),
-    email: cleanEmail(input.email),
-    tin: cleanTin(input.tin),
+    address: input.address === undefined ? current.address : text(input.address, 255) || current.address,
+    phone: keepText(input.phone, current.phone, 40),
+    email: input.email === undefined ? current.email : cleanEmail(input.email),
+    tin: input.tin === undefined ? current.tin : cleanTin(input.tin),
+    vat_number: keepText(input.vat_number, current.vat_number, 40),
     vat_registered: vatRegistered ? 1 : 0,
     vat_rate: vatRate,
     expiry_alert_days: alertDays,
-    receipt_header: text(input.receipt_header, 255),
-    receipt_footer: text(input.receipt_footer, 255),
+    logo_path: logoPath === undefined ? current.logo_path : logoPath,
+    receipt_header: keepText(input.receipt_header, current.receipt_header, 255),
+    receipt_footer: keepText(input.receipt_footer, current.receipt_footer, 255),
     bank_name: input.bank_name === undefined ? current.bank_name : text(input.bank_name, 120),
     bank_account_name:
       input.bank_account_name === undefined ? current.bank_account_name : text(input.bank_account_name, 150),
@@ -229,9 +263,9 @@ async function update(input, user, ip) {
   await withTransaction(async (conn) => {
     await conn.query(
       `UPDATE pharmacy_settings
-       SET name = ?, address = ?, phone = ?, email = ?, tin = ?,
+       SET name = ?, address = ?, phone = ?, email = ?, tin = ?, vat_number = ?,
            vat_registered = ?, vat_rate = ?, expiry_alert_days = ?,
-           receipt_header = ?, receipt_footer = ?,
+           logo_path = ?, receipt_header = ?, receipt_footer = ?,
            bank_name = ?, bank_account_name = ?, bank_account_number = ?, bank_branch = ?,
            bank_transfer_instructions = ?,
            delivery_enabled = ?, delivery_fee = ?, free_delivery_threshold = ?, min_order_amount = ?,
@@ -243,9 +277,11 @@ async function update(input, user, ip) {
         values.phone,
         values.email,
         values.tin,
+        values.vat_number,
         values.vat_registered,
         values.vat_rate,
         values.expiry_alert_days,
+        values.logo_path,
         values.receipt_header,
         values.receipt_footer,
         values.bank_name,
@@ -272,7 +308,9 @@ async function update(input, user, ip) {
         phone: current.phone,
         email: current.email,
         tin: current.tin,
+        vat_number: current.vat_number,
         vat_registered: current.vat_registered,
+        logo_path: current.logo_path,
         vat_rate: current.vat_rate,
         expiry_alert_days: current.expiry_alert_days,
         delivery_enabled: current.delivery_enabled,
@@ -295,5 +333,6 @@ module.exports = {
   deliverySettings,
   calculateDeliveryFee,
   update,
+  loadStartupSettings,
   DEFAULTS,
 };

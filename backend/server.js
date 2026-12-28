@@ -4,6 +4,7 @@ require('dotenv').config({ path: path.join(__dirname, '.env') });
 const { createApp } = require('./app');
 const { ping } = require('./config/db');
 const { runMigrations } = require('./database/migrate');
+const settingsService = require('./services/settingsService');
 
 const PORT = Number(process.env.PORT) || 4000;
 const isProduction = process.env.NODE_ENV === 'production';
@@ -29,6 +30,14 @@ async function start() {
     } else {
       console.error('Start the development database with: bash scripts/dev-db.sh start');
     }
+    process.exit(1);
+  }
+
+  try {
+    const settings = await settingsService.loadStartupSettings();
+    console.log(`Pharmacy settings loaded: ${settings.name}`);
+  } catch (err) {
+    console.error('Pharmacy settings could not be loaded:', err.message);
     process.exit(1);
   }
 

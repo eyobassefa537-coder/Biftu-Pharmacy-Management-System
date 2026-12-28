@@ -68,9 +68,13 @@ function createApp() {
      proof service still checks the real bytes and the 5 MB size. */
   const jsonSmall = express.json({ limit: '200kb' });
   const jsonOrder = express.json({ limit: '8mb' });
+  const jsonSettings = express.json({ limit: '3mb' });
   app.use((req, res, next) => {
     if (req.method === 'POST' && (req.path === '/api/customer/orders' || req.path === '/api/customer/orders/')) {
       return jsonOrder(req, res, next);
+    }
+    if (req.method === 'PUT' && (req.path === '/api/settings' || req.path === '/api/settings/')) {
+      return jsonSettings(req, res, next);
     }
     return jsonSmall(req, res, next);
   });

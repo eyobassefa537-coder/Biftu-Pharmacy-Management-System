@@ -75,7 +75,15 @@ const paymentConfig = asyncHandler(async (req, res) => {
       bank,
       delivery,
       vat: { registered: Boolean(receipt.vat_registered), rate: Number(receipt.vat_rate) || 0 },
-      pharmacy: { name: receipt.name, address: receipt.address, phone: receipt.phone || null },
+      pharmacy: {
+        name: receipt.name,
+        address: receipt.address,
+        phone: receipt.phone || null,
+        email: receipt.email || null,
+        tin: receipt.tin || null,
+        vat_number: receipt.vat_number || null,
+        logo_path: receipt.logo_path || null,
+      },
     },
   });
 });

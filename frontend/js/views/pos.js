@@ -42,10 +42,13 @@
 
     return (
       '<div class="receipt">' +
+      (info.logo_path ? '<div style="text-align:center;margin-bottom:6px"><img src="' + UI.esc(info.logo_path) + '" alt="Logo" style="max-height:64px;max-width:170px;object-fit:contain"></div>' : '') +
       '<h2>' + UI.esc(info.name || 'Biftu Pharmacy') + '</h2>' +
       '<div class="r-sub">' + UI.esc(info.address || '') + '</div>' +
       (info.phone ? '<div class="r-sub">Tel: ' + UI.esc(info.phone) + '</div>' : '') +
+      (info.email ? '<div class="r-sub">Email: ' + UI.esc(info.email) + '</div>' : '') +
       (info.tin ? '<div class="r-sub">TIN: ' + UI.esc(info.tin) + '</div>' : '') +
+      (info.vat_number ? '<div class="r-sub">VAT No: ' + UI.esc(info.vat_number) + '</div>' : '') +
       (info.receipt_header ? '<div class="r-note">' + UI.esc(info.receipt_header) + '</div>' : '') +
       '<div class="r-line"></div>' +
       '<table><tr><td>Receipt</td><td class="r-right">' + UI.esc(sale.receipt_no) + '</td></tr>' +

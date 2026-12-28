@@ -93,7 +93,8 @@ async function reset() {
     await conn.query(
       `UPDATE pharmacy_settings
        SET name = 'Biftu Pharmacy', address = 'Jimma, Ethiopia', phone = NULL, email = NULL,
-           tin = NULL, vat_registered = 0, vat_rate = 0, receipt_header = NULL,
+           tin = NULL, vat_number = NULL, vat_registered = 0, vat_rate = 0,
+           logo_path = NULL, receipt_header = NULL,
            receipt_footer = 'Thank you. Keep medicines out of reach of children.',
            expiry_alert_days = 90, updated_by = NULL,
            bank_name = NULL, bank_account_name = NULL, bank_account_number = NULL,

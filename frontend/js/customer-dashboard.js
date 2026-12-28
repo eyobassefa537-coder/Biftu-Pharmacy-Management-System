@@ -71,7 +71,7 @@
   var bankConfig = null;
   var deliveryConfig = null;
   var vatConfig = { registered: false, rate: 0 };
-  var pharmacyConfig = { name: 'Biftu Pharmacy', address: '' };
+  var pharmacyConfig = { name: 'Biftu Pharmacy', address: '', phone: '', email: '', logo_path: '', tin: '', vat_number: '' };
   var ordersBusy = false;
   var submitting = false;
   var reference = Cart.newReference();
@@ -294,6 +294,33 @@
       }
       window.location.replace('/customer-signin.html');
     });
+  }
+
+  /* ---------- pharmacy information from owner settings ---------- */
+
+  function paintPharmacyInfo() {
+    var name = pharmacyConfig.name || 'Biftu Pharmacy';
+    var brandName = document.getElementById('pharmacy-name');
+    var heroName = document.getElementById('hero-pharmacy-name');
+    var footer = document.getElementById('pharmacy-footer');
+    var info = document.getElementById('pharmacy-info');
+    var logo = document.getElementById('pharmacy-logo');
+    if (brandName) brandName.textContent = name;
+    if (heroName) heroName.textContent = name;
+    if (footer) footer.textContent = name;
+    if (logo) {
+      if (pharmacyConfig.logo_path) {
+        logo.innerHTML = '<img src="' + esc(pharmacyConfig.logo_path) + '" alt="' + esc(name) + ' logo">';
+      } else {
+        logo.textContent = name.trim().charAt(0).toUpperCase() || 'B';
+      }
+    }
+    if (!info) return;
+    var parts = [];
+    if (pharmacyConfig.address) parts.push('<span>' + esc(pharmacyConfig.address) + '</span>');
+    if (pharmacyConfig.phone) parts.push('<span>Phone: ' + esc(pharmacyConfig.phone) + '</span>');
+    if (pharmacyConfig.email) parts.push('<span>Email: ' + esc(pharmacyConfig.email) + '</span>');
+    info.innerHTML = parts.length ? parts.join(' &middot; ') : '';
   }
 
   /* ---------- gallery ---------- */
@@ -922,8 +949,17 @@
       bankConfig = cfg.bank || null;
       deliveryConfig = cfg.delivery || null;
       vatConfig = cfg.vat || { registered: false, rate: 0 };
-      if (cfg.pharmacy && cfg.pharmacy.name) {
-        pharmacyConfig = { name: cfg.pharmacy.name, address: cfg.pharmacy.address || '' };
+      if (cfg.pharmacy) {
+        pharmacyConfig = {
+          name: cfg.pharmacy.name || 'Biftu Pharmacy',
+          address: cfg.pharmacy.address || '',
+          phone: cfg.pharmacy.phone || '',
+          email: cfg.pharmacy.email || '',
+          tin: cfg.pharmacy.tin || '',
+          vat_number: cfg.pharmacy.vat_number || '',
+          logo_path: cfg.pharmacy.logo_path || '',
+        };
+        paintPharmacyInfo();
       }
       var deliveryOn = Boolean(deliveryConfig && deliveryConfig.enabled);
       var onlineOn = Boolean(cfg.configured) && deliveryOn;

@@ -59,8 +59,12 @@ async function orderNotices() {
             pp.id AS proof_id, pp.bank_reference, pp.amount AS proof_amount, pp.created_at AS proof_created
      FROM orders o
      JOIN customers c ON c.id = o.customer_id
-     JOIN order_payment_proofs pp
-       ON pp.id = (SELECT MAX(p.id) FROM order_payment_proofs p WHERE p.order_id = o.id)
+     JOIN (
+       SELECT p.* FROM order_payment_proofs p
+       JOIN (
+         SELECT order_id, MAX(id) AS max_id FROM order_payment_proofs GROUP BY order_id
+       ) latest ON latest.max_id = p.id
+     ) pp ON pp.order_id = o.id
      WHERE pp.status = 'submitted' AND o.payment_status = 'pending_verification'
        AND o.status NOT IN ('cancelled', 'rejected', 'delivered')
      ORDER BY pp.created_at ASC, o.id ASC LIMIT 25`

@@ -504,8 +504,12 @@ async function listMine(customerId, query = {}) {
             pp.original_name AS proof_original_name, pp.staff_note AS proof_note,
             (pp.file_path IS NOT NULL) AS proof_has_file
      FROM orders o
-     LEFT JOIN order_payment_proofs pp
-       ON pp.id = (SELECT MAX(p.id) FROM order_payment_proofs p WHERE p.order_id = o.id)
+     LEFT JOIN (
+       SELECT p.* FROM order_payment_proofs p
+       JOIN (
+         SELECT order_id, MAX(id) AS max_id FROM order_payment_proofs GROUP BY order_id
+       ) latest ON latest.max_id = p.id
+     ) pp ON pp.order_id = o.id
      WHERE o.customer_id = ? ORDER BY o.id DESC LIMIT ? OFFSET ?`,
     [customerId, page.limit, page.offset]
   );
@@ -589,8 +593,12 @@ async function listAll(query = {}) {
             (SELECT COUNT(*) FROM order_items oi WHERE oi.order_id = o.id) AS line_count,
             pp.status AS proof_status, pp.bank_reference AS proof_reference
      FROM orders o JOIN customers c ON c.id = o.customer_id
-     LEFT JOIN order_payment_proofs pp
-       ON pp.id = (SELECT MAX(p.id) FROM order_payment_proofs p WHERE p.order_id = o.id)
+     LEFT JOIN (
+       SELECT p.* FROM order_payment_proofs p
+       JOIN (
+         SELECT order_id, MAX(id) AS max_id FROM order_payment_proofs GROUP BY order_id
+       ) latest ON latest.max_id = p.id
+     ) pp ON pp.order_id = o.id
      ${whereSql} ORDER BY o.id DESC LIMIT ? OFFSET ?`,
     [...params, page.limit, page.offset]
   );
